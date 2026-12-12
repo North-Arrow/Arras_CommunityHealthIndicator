@@ -10,7 +10,8 @@
 
       <div class="chart-label">
         <div class="chart-toolbar">
-          <v-btn text="Download CSV Data" color="primary" append-icon="mdi-file-export" size="small"
+          <span class="chart-heading">Trend over time</span>
+          <v-btn text="Download CSV" color="primary" append-icon="mdi-file-export" size="x-small"
             variant="tonal" @click="downloadCsvData"></v-btn>
         </div>
       </div>
@@ -61,7 +62,6 @@ import * as d3 from 'd3'
 import { ref, onMounted, onUnmounted, watch, nextTick, inject, computed, type ComputedRef } from 'vue'
 import useIndicatorLevelStore from '../stores/indicatorLevelStore';
 import IndicatorSelector from './IndicatorSelector.vue';
-import { YEAR_PATTERN } from '../constants';
 import { downloadGoogleSheetCsv } from '../utils/csvDownload';
 import { resolveGoogleSheetsUrl } from '../utils/resolveGoogleSheetsUrl';
 import { formatYearLabel } from '../utils/yearLabels';
@@ -106,8 +106,12 @@ const LABEL_DECIMALS = 1
 const END_LABEL_FONT_PX = 11
 const END_LABEL_LINE_PX = 13
 const END_LABEL_GAP = 8
-/** End labels never take more than this share of the chart width; longer names are shortened with "…". */
-const END_LABEL_MAX_SHARE = 0.4
+/**
+ * End labels never take more than this share of the chart width. A label that is wider
+ * goes on two lines (name, then value); a name still too wide is shortened with "…".
+ */
+const END_LABEL_MAX_SHARE = 0.22
+const END_LABEL_MIN_WIDTH = 140
 const DEFAULT_MARGIN_RIGHT = 6
 
 type ChartPoint = { year: number; value: number | null }
@@ -354,15 +358,19 @@ function updateChartTable(data: ChartPoint[], series: ChartSeries[]) {
     }))
 }
 
-/** Spread label y positions so no two labels overlap, keeping them inside [top, bottom]. */
-function dodgeLabels(ys: number[], top: number, bottom: number) {
-  const order = ys.map((y, i) => ({ y, i })).sort((a, b) => a.y - b.y)
+/**
+ * Spread labels apart so none overlap, keeping them inside [top, bottom].
+ * Each label is anchored at its first line's y; `heights` is the space it takes (one or two lines).
+ */
+function dodgeLabels(ys: number[], heights: number[], top: number, bottom: number) {
+  const order = ys.map((y, i) => ({ y, h: heights[i], i })).sort((a, b) => a.y - b.y)
   for (let k = 1; k < order.length; k++) {
-    order[k].y = Math.max(order[k].y, order[k - 1].y + END_LABEL_LINE_PX)
+    order[k].y = Math.max(order[k].y, order[k - 1].y + order[k - 1].h)
   }
-  if (order.length) order[order.length - 1].y = Math.min(order[order.length - 1].y, bottom)
+  const last = order[order.length - 1]
+  if (last) last.y = Math.min(last.y, bottom - (last.h - END_LABEL_LINE_PX))
   for (let k = order.length - 2; k >= 0; k--) {
-    order[k].y = Math.min(order[k].y, order[k + 1].y - END_LABEL_LINE_PX)
+    order[k].y = Math.min(order[k].y, order[k + 1].y - order[k].h)
   }
   if (order.length && order[0].y < top) {
     const shift = top - order[0].y
@@ -371,6 +379,24 @@ function dodgeLabels(ys: number[], top: number, bottom: number) {
   const out = [...ys]
   order.forEach((o) => { out[o.i] = o.y })
   return out
+}
+
+/**
+ * Hide x-axis year labels that would collide (e.g. 2020 and 2023 on a narrow chart).
+ * The last year always stays; earlier labels are dropped when they would overlap the next kept one.
+ */
+function hideOverlappingXTickLabels(axisGroup: d3.Selection<SVGGElement, unknown, null, undefined>) {
+  const nodes = axisGroup.selectAll<SVGTextElement, number>('.tick text').nodes()
+  let nextLeft = Infinity
+  for (let k = nodes.length - 1; k >= 0; k--) {
+    const box = nodes[k].getBoundingClientRect()
+    if (box.right + 4 > nextLeft) {
+      d3.select(nodes[k]).style('opacity', 0)
+    } else {
+      d3.select(nodes[k]).style('opacity', null)
+      nextLeft = box.left
+    }
+  }
 }
 
 const renderChart = () => {
@@ -410,7 +436,7 @@ const renderChart = () => {
   const labelGroup = svgElement.append('g')
     .attr('class', 'end-labels')
     .style('pointer-events', 'none')
-  const maxLabelWidth = Math.max(70, width * END_LABEL_MAX_SHARE)
+  const maxLabelWidth = Math.max(END_LABEL_MIN_WIDTH, width * END_LABEL_MAX_SHARE)
   const labels = series.map((s) => {
     const last = s.valid[s.valid.length - 1]
     const text = labelGroup.append('text')
@@ -421,27 +447,41 @@ const renderChart = () => {
       .style('fill', s.textColor)
       .style('font-weight', '600')
       .text(s.name)
-    text.append('tspan')
+    const valueSpan = text.append('tspan')
       .attr('dx', 4)
       .style('fill', s.textColor)
       .style('font-weight', '700')
       .text(formatDisplayValue(last.value))
+    const node = text.node() as SVGTextElement
+    // Too wide for one line: put the value on a second line under the name.
+    const wrapped = node.getBBox().width > maxLabelWidth
+    if (wrapped) {
+      nameSpan.attr('x', 0)
+      valueSpan.attr('x', 0).attr('dx', 0).attr('dy', END_LABEL_LINE_PX)
+    }
     // Shorten long names (e.g. long tract names) so the label column stays reasonable.
     let name = s.name
-    const node = text.node() as SVGTextElement
     while (node.getBBox().width > maxLabelWidth && name.length > 1) {
       name = name.slice(0, -1)
       nameSpan.text(`${name.trimEnd()}…`)
     }
     // getBBox includes the gap between name and value, which getComputedTextLength leaves out.
-    return { series: s, last, text, width: node.getBBox().width }
+    return {
+      series: s,
+      last,
+      text,
+      valueSpan,
+      wrapped,
+      height: wrapped ? END_LABEL_LINE_PX * 2 : END_LABEL_LINE_PX,
+      width: node.getBBox().width,
+    }
   })
   const labelWidth = Math.max(0, ...labels.map((l) => l.width))
   margin.right = Math.max(DEFAULT_MARGIN_RIGHT, labelWidth + END_LABEL_GAP + 6 - PLOT_PAD)
 
   // Calculate scales
   const xScale = createXScale(data)
-  yScale = createYScale(selected.valid)
+  yScale = createYScale(series.flatMap((s) => s.valid.map((p) => p.value)))
   const plotRight = width - margin.right - PLOT_PAD
   const gridRight = plotRight + 4
   const xAxisY = height - margin.bottom
@@ -471,6 +511,7 @@ const renderChart = () => {
     .style('font-size', '10px')
     .style('fill', '#666')
   keepXTickLabelsInView(xAxisGroup, xScale)
+  hideOverlappingXTickLabels(xAxisGroup)
 
   svgElement.append('g')
     .attr('class', 'y-axis')
@@ -516,7 +557,7 @@ const renderChart = () => {
         .attr('x', margin.left)
         .attr('y', 0)
         .attr('width', Math.max(0, gridRight - margin.left))
-        .attr('height', height)
+        .attr('height', xAxisY)
         .style('fill', '#fff')
         .style('opacity', 0.667)
         .style('pointer-events', 'none')
@@ -563,12 +604,14 @@ const renderChart = () => {
   const labelX = plotRight + END_LABEL_GAP
   const ys = dodgeLabels(
     labels.map((l) => yScale(l.last.value)),
+    labels.map((l) => l.height),
     margin.top,
     xAxisY - END_LABEL_LINE_PX / 2,
   )
   labels.forEach((l, i) => {
     l.text.attr('x', labelX).attr('y', ys[i])
     l.text.selectAll('tspan').filter((_, j) => j === 0).attr('x', labelX)
+    if (l.wrapped) l.valueSpan.attr('x', labelX)
   })
   labelGroup.raise()
 
@@ -673,6 +716,7 @@ const createAxisOnly = (data: ChartPoint[]) => {
     .style('font-size', '10px')
     .style('fill', '#666')
   keepXTickLabelsInView(xAxisGroup, xScale)
+  hideOverlappingXTickLabels(xAxisGroup)
 
   // Add vertical line for current year
   const currentYear = indicatorStore.getCurrentYear()
@@ -724,48 +768,23 @@ const createXScale = (data: ChartPoint[]) => {
     .domain([years[0], years[years.length - 1]])
     .range([plotLeft, plotRight])
 }
-const getMinMaxValues = () => {
-  const indicator = indicatorStore.getCurrentIndicator()
-  const data = indicator?.google_sheets_data;
-  if (!data) return { minValue: 0, maxValue: 100 }
-  const yearValuePrefix = indicator?.timeline?.yearValuePrefix || '';
-  let years = data.headerShortNames.filter(
-    (year: string) => yearValuePrefix.length > 0 ? year.startsWith(yearValuePrefix) : YEAR_PATTERN.test(year) && !isNaN(Number(year))
-  );
+/**
+ * Fit the y-axis to the lines currently drawn (selected, statewide, hovered), with a little
+ * headroom, rounded to tidy tick values. Percentages near zero keep a zero baseline.
+ */
+const createYScale = (values: number[]) => {
+  const range: [number, number] = [height - margin.bottom, margin.top]
+  if (values.length === 0) return d3.scaleLinear().domain([0, 100]).range(range)
 
-  let minValue = Number.MAX_SAFE_INTEGER;
-  let maxValue = 0;
-
-
-  for (let year = 0; year < years.length; year++) {
-    const yearValues = data.data
-      .filter((feature: any) => !indicator?.timeline?.filterOut?.some((filter: string) => feature?.geoid.toLowerCase().includes(filter)))
-      .filter((feature: any) => !feature?.name?.toLowerCase().includes("school district"))
-      .map((feature: any) => feature[years[year] as string])
-      .filter((value: any) => value !== null && value !== undefined && !isNaN(Number(value)))
-      .map((value: any) => Number(value));
-
-    const thisyearMinValue = Math.min(...yearValues);
-    const thisyearMaxValue = Math.max(...yearValues);
-    if (+thisyearMinValue < minValue) {
-      minValue = +thisyearMinValue;
-    }
-    if (+thisyearMaxValue > maxValue) {
-      maxValue = +thisyearMaxValue;
-    }
-  }
-
-  return { minValue: Math.floor(minValue * .95), maxValue: Math.ceil(maxValue * 1.05) };
-}
-
-const createYScale = (data: ValidPoint[]) => {
-  if (data.length === 0) return d3.scaleLinear().domain([0, 100]).range([height - margin.bottom, margin.top])
-
-  const { minValue, maxValue } = getMinMaxValues()
+  const lo = Math.min(...values)
+  const hi = Math.max(...values)
+  const pad = (hi - lo) * 0.15 || Math.abs(hi) * 0.1 || 1
+  const lower = lo >= 0 ? Math.max(0, lo - pad) : lo - pad
 
   return d3.scaleLinear()
-    .domain([minValue, maxValue])
-    .range([height - margin.bottom, margin.top])
+    .domain([lower, hi + pad])
+    .nice(5)
+    .range(range)
 }
 
 const handleIndicatorChange = async () => {
@@ -1095,8 +1114,17 @@ onUnmounted(() => {
 
 .chart-toolbar {
   display: flex;
-  justify-content: flex-end;
-  padding-bottom: 4px;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+}
+
+.chart-heading {
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: #5b7083;
 }
 
 .timeline-tooltip {
