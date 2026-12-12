@@ -6,8 +6,8 @@
       "short_title": "Protected Land",
       "geotype": "protected",
       "default": "left",
-      "google_sheets_url": "https://docs.google.com/spreadsheets/d/1IrEln3OmOoWpjg4AdeukBb4o1-7uCULApntGHMhridk/export?format=csv&sheet=production",
-      "dev_google_sheets_url": "https://docs.google.com/spreadsheets/d/1IrEln3OmOoWpjg4AdeukBb4o1-7uCULApntGHMhridk/export?format=csv&sheet=staging",
+      "google_sheets_url": "https://docs.google.com/spreadsheets/d/1IrEln3OmOoWpjg4AdeukBb4o1-7uCULApntGHMhridk/export?format=csv&gid=1422730930",
+      "dev_google_sheets_url": "https://docs.google.com/spreadsheets/d/1IrEln3OmOoWpjg4AdeukBb4o1-7uCULApntGHMhridk/export?format=csv&gid=1251986141",
       "short_name": "protected_land",
       "timeline": {
         "yearValuePrefix": "count_",
@@ -40,8 +40,8 @@
       "geotype": "protected",
       "default": "right",
       "data_source": "county_health_rankings",
-      "google_sheets_url": "https://docs.google.com/spreadsheets/d/1D3qeCldsGfYENd1JYseTc6QS6vG4KRwCnFytj50LQto/export?format=csv&sheet=production",
-      "dev_google_sheets_url": "https://docs.google.com/spreadsheets/d/1D3qeCldsGfYENd1JYseTc6QS6vG4KRwCnFytj50LQto/export?format=csv&sheet=staging",
+      "google_sheets_url": "https://docs.google.com/spreadsheets/d/1D3qeCldsGfYENd1JYseTc6QS6vG4KRwCnFytj50LQto/export?format=csv&gid=1600788883",
+      "dev_google_sheets_url": "https://docs.google.com/spreadsheets/d/1D3qeCldsGfYENd1JYseTc6QS6vG4KRwCnFytj50LQto/export?format=csv&gid=706894592",
       "short_name": "pollution",
       "timeline": {
         "yearValuePrefix": "pct_",
@@ -70,8 +70,8 @@
       "short_title": "Conservation Funding",
       "geotype": "facility",
       "default": false,
-      "google_sheets_url": "https://docs.google.com/spreadsheets/d/1oSfwj0L488-FF9qPw3f-RxZuGySgtS7y-l27Ml4ZV5M/export?format=csv&sheet=production",
-      "dev_google_sheets_url": "https://docs.google.com/spreadsheets/d/1oSfwj0L488-FF9qPw3f-RxZuGySgtS7y-l27Ml4ZV5M/export?format=csv&sheet=staging",
+      "google_sheets_url": "https://docs.google.com/spreadsheets/d/1oSfwj0L488-FF9qPw3f-RxZuGySgtS7y-l27Ml4ZV5M/export?format=csv&gid=2129678659",
+      "dev_google_sheets_url": "https://docs.google.com/spreadsheets/d/1oSfwj0L488-FF9qPw3f-RxZuGySgtS7y-l27Ml4ZV5M/export?format=csv&gid=517524274",
       "short_name": "protected_land_awards",
       "timeline": {
         "yearValuePrefix": "count_",
