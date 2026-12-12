@@ -9,28 +9,10 @@
     <div ref="container" class="timeline-visualization">
 
       <div class="chart-label">
-        <table class="viz-legend">
-          <tbody>
-            <tr>
-              <td
-                v-if="!indicatorStore?.getCurrentIndicator()?.timeline?.filterOut?.some((filter: string) => filter.toLowerCase() === 'overall')">
-                <span class="hovered-geo mx-0">{{ blueLineGeo }} (selected average)<br /><span class="selected-color"
-                    :style="{ border: `2px solid ${selectedColorRef}` }" aria-hidden="true"></span></span>
-              </td>
-              <td v-if="showStatewide">
-                <span class="selected-geo">Statewide</span><br /><span class="selected-color"
-                  :style="{ border: `2px solid ${statewideColor}` }" aria-hidden="true"></span>
-              </td>
-              <td>
-                <span v-show="hoveredGeo" class="hovered-geo mx-0">{{ hoveredGeoName }} (hovered)<br /><span class="hovered-color"
-                    :style="{ border: `2px solid ${hoveredColorRef}` }" aria-hidden="true"></span></span>
-              </td>
-              <td style="text-align: right;">
-                <span class="csv-data mx-0"><v-btn text="Download CSV Data" color="primary" append-icon="mdi-file-export" size="small" variant="tonal" @click="downloadCsvData"></v-btn></span>
-              </td>
-            </tr>
-          </tbody>
-        </table>
+        <div class="chart-toolbar">
+          <v-btn text="Download CSV Data" color="primary" append-icon="mdi-file-export" size="small"
+            variant="tonal" @click="downloadCsvData"></v-btn>
+        </div>
       </div>
       <div ref="chartPlot" class="chart-plot">
         <svg
@@ -40,18 +22,32 @@
           :aria-label="chartAriaLabel"
           tabindex="0"
         ></svg>
+        <div
+          v-if="tooltip"
+          class="timeline-tooltip"
+          :class="{ flip: tooltip.flip }"
+          :style="{ left: `${tooltip.x}px`, top: `${tooltip.y}px` }"
+          aria-hidden="true"
+        >
+          <div class="timeline-tooltip-title">{{ tooltip.title }}</div>
+          <div v-for="(row, i) in tooltip.rows" :key="i" class="timeline-tooltip-row">
+            <span class="timeline-tooltip-swatch" :style="{ background: row.color }"></span>
+            <span class="timeline-tooltip-name">{{ row.name }}:</span>
+            <strong>{{ row.value }}</strong>
+          </div>
+        </div>
         <table v-if="chartTableRows.length" class="sr-only timeline-data-table">
-          <caption>Timeline values for the selected geography</caption>
+          <caption>Timeline values by year</caption>
           <thead>
             <tr>
               <th scope="col">Year</th>
-              <th scope="col">Value</th>
+              <th v-for="(col, i) in chartTableColumns" :key="i" scope="col">{{ col }}</th>
             </tr>
           </thead>
           <tbody>
             <tr v-for="row in chartTableRows" :key="row.year">
               <td>{{ row.yearLabel }}</td>
-              <td>{{ row.valueLabel }}</td>
+              <td v-for="(value, i) in row.values" :key="i">{{ value }}</td>
             </tr>
           </tbody>
         </table>
@@ -96,32 +92,63 @@ defineEmits<{
 const selectedColor = '#2563eb';
 const hoveredColor = '#f80';
 const statewideColor = '#7d7d7d';
-const selectedColorRef = ref(selectedColor);
-const hoveredColorRef = ref(hoveredColor);
+const currentYearColor = '#dc2626';
 
-const showValuesOnTimeline = false;
-const chartTableRows = ref<Array<{ year: number; yearLabel: string; valueLabel: string }>>([])
+const DEFAULT_SELECTED_NAME = 'Chester & Lancaster avg.'
+const COUNTY_NAMES: Record<string, string> = {
+  '45023': 'Chester Co.',
+  '45057': 'Lancaster Co.',
+}
+
+/** Decimal places shown in the end-of-line labels and the hover tooltip. */
+const LABEL_DECIMALS = 1
+/** End-of-line labels: font size, minimum vertical spacing, and gap after the last point. */
+const END_LABEL_FONT_PX = 11
+const END_LABEL_LINE_PX = 13
+const END_LABEL_GAP = 8
+/** End labels never take more than this share of the chart width; longer names are shortened with "…". */
+const END_LABEL_MAX_SHARE = 0.4
+const DEFAULT_MARGIN_RIGHT = 6
+
+type ChartPoint = { year: number; value: number | null }
+type ValidPoint = { year: number; value: number }
+type SeriesKey = 'selected' | 'statewide' | 'hovered'
+interface ChartSeries {
+  key: SeriesKey
+  name: string
+  /** Line and point color. */
+  color: string
+  /** Darker shade for text so labels stay readable on white. */
+  textColor: string
+  strokeWidth: number
+  valid: ValidPoint[]
+}
+
+/** Class names kept from the earlier chart so the existing CSS still applies. */
+const SERIES_CLASSES: Record<SeriesKey, { line: string; point: string }> = {
+  selected: { line: 'timeline-line', point: 'data-point' },
+  statewide: { line: 'statewide-timeline-feature-line', point: 'statewide-data-feature-point' },
+  hovered: { line: 'timeline-feature-line', point: 'data-feature-point' },
+}
+
+const chartTableColumns = ref<string[]>([])
+const chartTableRows = ref<Array<{ year: number; yearLabel: string; values: string[] }>>([])
 const chartAriaLabel = ref('Indicator timeline chart')
+
+type TooltipRow = { name: string; color: string; value: string }
+const tooltip = ref<{ title: string; rows: TooltipRow[]; x: number; y: number; flip: boolean } | null>(null)
 
 function formatChartValue(value: number | null | undefined) {
   if (value == null || Number.isNaN(+value)) return 'No data'
   return value.toLocaleString()
 }
 
-function bindChartPointAccessibility(
-  selection: d3.Selection<SVGCircleElement, { year: number; value: number | null }, d3.BaseType, unknown>,
-  onActivate: (year: number) => void,
-) {
-  selection
-    .attr('tabindex', 0)
-    .attr('role', 'button')
-    .attr('aria-label', (d) => `Select year ${yearLabel(d.year)}, value ${formatChartValue(d.value)}`)
-    .on('keydown', function (event: KeyboardEvent, d) {
-      if (event.key === 'Enter' || event.key === ' ') {
-        event.preventDefault()
-        onActivate(d.year)
-      }
-    })
+/** Value as shown to readers, using the indicator's short format (e.g. "{{value}}%"). */
+function formatDisplayValue(value: number | null | undefined) {
+  if (value == null || Number.isNaN(+value)) return 'No data'
+  const n = Number(value).toLocaleString(undefined, { maximumFractionDigits: LABEL_DECIMALS })
+  const fmt = timelineValueFormat.value
+  return fmt ? fmt.replace('{{value}}', n) : n
 }
 
 const container = ref<HTMLElement | null>(null)
@@ -131,7 +158,8 @@ const svg = ref<SVGElement>()
 let svgElement: d3.Selection<SVGElement, unknown, null, undefined>
 let width = document.body.clientWidth * 0.33
 let height = 130
-const margin = { top: 12, right: 6, bottom: 24, left: 28 }
+/** margin.right is recomputed on every draw to fit the end-of-line labels. */
+const margin = { top: 12, right: DEFAULT_MARGIN_RIGHT, bottom: 24, left: 28 }
 /** Extra space between y-axis labels and the first/only year tick. */
 const PLOT_PAD = 16
 let yScale: d3.ScaleLinear<number, number> = d3.scaleLinear().domain([0, 100]).range([height - margin.bottom, margin.top])
@@ -151,10 +179,6 @@ function updateChartDimensions() {
     width = document.body.clientWidth * 0.33
   }
   yScale.range([height - margin.bottom, margin.top])
-}
-
-function plotWidth() {
-  return Math.max(1, width - margin.left - margin.right)
 }
 
 function yearLabel(year: number) {
@@ -228,14 +252,12 @@ const processData = (_feature: string | number | null) => {
   const raw_data = indicator?.google_sheets_data
 
   if (!raw_data) return []
-  //const headerShortNames = raw_data.headerShortNames
   const rows = raw_data.data
 
-  //SET CURRENTGEO SELECTION TO HOVERED
   const currentGeoSelection = _feature || indicatorStore.getCurrentGeoSelection()
 
   let matchingRow: Record<string, any> | undefined = undefined;
-  const data: Array<{ year: number; value: number | null }> = []
+  const data: ChartPoint[] = []
 
   matchingRow = rows.find((_row: Record<string, any>) =>
     '' + _row.geoid === '' + currentGeoSelection
@@ -270,7 +292,88 @@ const downloadCsvData = async () => {
     console.error('Failed to download CSV from Google Sheet', error)
   }
 }
-const createChart = () => {
+
+const blueLineGeo = ref(DEFAULT_SELECTED_NAME);
+const hoveredGeoName = ref('');
+/** Geoid of the map feature under the pointer, drawn as the orange line. */
+let lastHoveredFeatureId: string | null = null
+
+const showStatewide = computed(() => {
+  return indicatorStore?.getCurrentIndicator()?.google_sheets_data?.data?.find((feature: any) => feature?.geoid?.toLowerCase() === 'statewide') !== undefined && !indicatorStore?.getCurrentIndicator()?.timeline?.filterOut?.some((filter: string) => filter.toLowerCase() === 'statewide')
+}) as ComputedRef<boolean>
+
+function toValid(data: ChartPoint[]): ValidPoint[] {
+  return data
+    .filter((d) => d.value !== null && !isNaN(+d.value))
+    .map((d) => ({ year: d.year, value: Number(Number(d.value).toFixed(2)) }))
+}
+
+/** The lines to draw, in drawing order: selected geography, statewide, then the hovered map feature. */
+function buildSeries(selectedData: ChartPoint[]): ChartSeries[] {
+  const list: ChartSeries[] = [{
+    key: 'selected',
+    name: blueLineGeo.value,
+    color: selectedColor,
+    textColor: '#1d4ed8',
+    strokeWidth: 2,
+    valid: toValid(selectedData),
+  }]
+  if (showStatewide.value) {
+    list.push({
+      key: 'statewide',
+      name: 'Statewide',
+      color: statewideColor,
+      textColor: '#4b5563',
+      strokeWidth: 1,
+      valid: toValid(processData('statewide')),
+    })
+  }
+  if (lastHoveredFeatureId) {
+    list.push({
+      key: 'hovered',
+      name: hoveredGeoName.value || COUNTY_NAMES[lastHoveredFeatureId] || lastHoveredFeatureId,
+      color: hoveredColor,
+      textColor: '#c2410c',
+      strokeWidth: 1,
+      valid: toValid(processData(lastHoveredFeatureId)),
+    })
+  }
+  return list
+}
+
+/** Screen-reader table: one row per year, one column per line on the chart. */
+function updateChartTable(data: ChartPoint[], series: ChartSeries[]) {
+  chartTableColumns.value = series.map((s) => s.name)
+  chartTableRows.value = data
+    .map((d) => d.year)
+    .filter((year) => series.some((s) => s.valid.some((p) => p.year === year)))
+    .map((year) => ({
+      year,
+      yearLabel: yearLabel(year),
+      values: series.map((s) => formatDisplayValue(s.valid.find((p) => p.year === year)?.value)),
+    }))
+}
+
+/** Spread label y positions so no two labels overlap, keeping them inside [top, bottom]. */
+function dodgeLabels(ys: number[], top: number, bottom: number) {
+  const order = ys.map((y, i) => ({ y, i })).sort((a, b) => a.y - b.y)
+  for (let k = 1; k < order.length; k++) {
+    order[k].y = Math.max(order[k].y, order[k - 1].y + END_LABEL_LINE_PX)
+  }
+  if (order.length) order[order.length - 1].y = Math.min(order[order.length - 1].y, bottom)
+  for (let k = order.length - 2; k >= 0; k--) {
+    order[k].y = Math.min(order[k].y, order[k + 1].y - END_LABEL_LINE_PX)
+  }
+  if (order.length && order[0].y < top) {
+    const shift = top - order[0].y
+    order.forEach((o) => { o.y += shift })
+  }
+  const out = [...ys]
+  order.forEach((o) => { out[o.i] = o.y })
+  return out
+}
+
+const renderChart = () => {
   if (!svg.value) return
 
   updateChartDimensions()
@@ -279,37 +382,69 @@ const createChart = () => {
 
   if (data.length === 0) return
 
-  // Clear previous chart
+  tooltip.value = null
   d3.select(svg.value).selectAll('*').remove()
   svgElement = d3.select(svg.value)
     .attr('width', width)
     .attr('height', height)
 
-  // Filter out null values for line chart
-  const validData: Array<{ year: number; value: number | null }> = data.filter(d => d.value !== null && !isNaN(+d.value)).map(d => ({
-    year: d.year,
-    value: d.value?.toFixed(2) ? Number(d.value?.toFixed(2)) : null
-  }))
-  if (validData.length === 0) {
+  const allSeries = buildSeries(data)
+  const selected = allSeries[0]
+  if (selected.valid.length === 0) {
+    margin.right = DEFAULT_MARGIN_RIGHT
+    chartTableColumns.value = []
     chartTableRows.value = []
     chartAriaLabel.value = 'Timeline chart has no data for the selected geography'
     // Just show x-axis with years
     createAxisOnly(data)
     return
   }
+  const series = allSeries.filter((s) => s.valid.length > 0)
 
-  chartTableRows.value = validData.map((d) => ({
-    year: d.year,
-    yearLabel: yearLabel(d.year),
-    valueLabel: formatChartValue(d.value),
-  }))
+  updateChartTable(data, series)
   const indicator = indicatorStore.getCurrentIndicator() as { short_title?: string; title?: string } | null
   const indicatorTitle = indicator?.short_title ?? indicator?.title ?? 'Indicator'
-  chartAriaLabel.value = `${indicatorTitle} timeline, years ${yearLabel(validData[0].year)} to ${yearLabel(validData[validData.length - 1].year)}`
+  chartAriaLabel.value = `${indicatorTitle} timeline, years ${yearLabel(selected.valid[0].year)} to ${yearLabel(selected.valid[selected.valid.length - 1].year)}`
+
+  // End-of-line labels: draw them first so they can be measured, then reserve room on the right.
+  const labelGroup = svgElement.append('g')
+    .attr('class', 'end-labels')
+    .style('pointer-events', 'none')
+  const maxLabelWidth = Math.max(70, width * END_LABEL_MAX_SHARE)
+  const labels = series.map((s) => {
+    const last = s.valid[s.valid.length - 1]
+    const text = labelGroup.append('text')
+      .attr('class', `end-label end-label-${s.key}`)
+      .attr('dominant-baseline', 'middle')
+      .style('font-size', `${END_LABEL_FONT_PX}px`)
+    const nameSpan = text.append('tspan')
+      .style('fill', s.textColor)
+      .style('font-weight', '600')
+      .text(s.name)
+    text.append('tspan')
+      .attr('dx', 4)
+      .style('fill', s.textColor)
+      .style('font-weight', '700')
+      .text(formatDisplayValue(last.value))
+    // Shorten long names (e.g. long tract names) so the label column stays reasonable.
+    let name = s.name
+    const node = text.node() as SVGTextElement
+    while (node.getBBox().width > maxLabelWidth && name.length > 1) {
+      name = name.slice(0, -1)
+      nameSpan.text(`${name.trimEnd()}…`)
+    }
+    // getBBox includes the gap between name and value, which getComputedTextLength leaves out.
+    return { series: s, last, text, width: node.getBBox().width }
+  })
+  const labelWidth = Math.max(0, ...labels.map((l) => l.width))
+  margin.right = Math.max(DEFAULT_MARGIN_RIGHT, labelWidth + END_LABEL_GAP + 6 - PLOT_PAD)
 
   // Calculate scales
   const xScale = createXScale(data)
-  yScale = createYScale(validData)
+  yScale = createYScale(selected.valid)
+  const plotRight = width - margin.right - PLOT_PAD
+  const gridRight = plotRight + 4
+  const xAxisY = height - margin.bottom
 
   // Create axes
   const yearTicks = data.map((d) => d.year).filter((y) => !isNaN(y)).sort((a, b) => a - b)
@@ -323,11 +458,9 @@ const createChart = () => {
     .tickFormat((d) => {
       return d.toLocaleString().replace(',000', 'K');
     })
-    .tickSize(-plotWidth())
+    .tickSize(-(gridRight - margin.left))
     .tickPadding(2)
     .ticks(5)
-
-  const xAxisY = height - margin.bottom
 
   // Add axes
   const xAxisGroup = svgElement.append('g')
@@ -362,218 +495,166 @@ const createChart = () => {
       .attr('x2', currentYearX)
       .attr('y1', margin.top)
       .attr('y2', xAxisY)
-      .style('stroke', '#dc2626')
+      .style('stroke', currentYearColor)
       .style('stroke-width', 1.5)
       .style('stroke-dasharray', '3,3')
       .style('opacity', 0.7)
   }
 
-  // Create line generator
-  const line = d3.line<{ year: number; value: number | null }>()
+  const line = d3.line<ValidPoint>()
     .x(d => xScale(d.year))
-    .y(d => yScale(d.value!))
+    .y(d => yScale(d.value))
     .curve(d3.curveMonotoneX)
 
-  // Add line
-  svgElement.append('path')
-    .datum(validData)
-    .attr('class', 'timeline-line')
-    .attr('d', line)
-    .style('fill', 'none')
-    .style('stroke', selectedColor)
-    .style('stroke-width', 2)
+  const baseRadius = (d: ValidPoint) => (d.year === currentYear ? 5 : 4)
 
-  // Add data points
-  const circles = svgElement.selectAll('.data-point')
-    .data(validData)
-    .enter()
-    .append('circle')
-    .attr('class', 'data-point')
-    .attr('cx', d => xScale(d.year))
-    .attr('cy', d => yScale(d.value!))
-    .attr('r', 4)
-    .style('fill', selectedColor)
-    .style('stroke', '#fff')
-    .style('stroke-width', 2)
-    .style('cursor', 'pointer')
-    .on('click', (_, d) => {
-      indicatorStore.setCurrentYear(d.year)
-    })
+  series.forEach((s) => {
+    if (s.key === 'hovered') {
+      // Fade the other lines so the hovered feature stands out.
+      svgElement.append('rect')
+        .attr('class', 'data-feature-point-label-background')
+        .attr('x', margin.left)
+        .attr('y', 0)
+        .attr('width', Math.max(0, gridRight - margin.left))
+        .attr('height', height)
+        .style('fill', '#fff')
+        .style('opacity', 0.667)
+        .style('pointer-events', 'none')
+    }
+    const cls = SERIES_CLASSES[s.key]
+    svgElement.append('path')
+      .datum(s.valid)
+      .attr('class', cls.line)
+      .attr('d', line)
+      .style('fill', 'none')
+      .style('stroke', s.color)
+      .style('stroke-width', s.strokeWidth)
 
-  bindChartPointAccessibility(circles, (year) => indicatorStore.setCurrentYear(year))
-
-  circles
-    .on('mouseover', function (_, d) {
-      if (d.year !== indicatorStore.getCurrentYear()) {
-        const t = d3.select(this).transition().duration(transitionMs())
-        t.attr('r', 6).style('fill', '#1d4ed8')
-      }
-    })
-    .on('mouseout', function (_, d) {
-      if (d.year !== indicatorStore.getCurrentYear()) {
-        const t = d3.select(this).transition().duration(transitionMs())
-        t.attr('r', 4).style('fill', '#2563eb')
-      }
-    })
-  // Highlight selected year
-  circles.filter(d => d.year === indicatorStore.getCurrentYear())
-    .style('fill', '#dc2626')
-    .attr('r', 5)
-
-  // Add text labels next to circles
-  if (showValuesOnTimeline) {
-    svgElement.selectAll('.data-point-label')
-      .data(validData)
+    const circles = svgElement.selectAll<SVGCircleElement, ValidPoint>(`circle.${cls.point}`)
+      .data(s.valid)
       .enter()
-      .append('text')
-      .attr('class', 'data-point-label')
-      .attr('x', d => xScale(d.year) + 4)
-      .attr('y', d => yScale(d.value!) + 12)
-      .attr('text-anchor', 'left')
-      .style('font-size', '12px')
-      .style('font-weight', 'bold')
-      .style('fill', '#08f')
-      .style('pointer-events', 'none')
-      .text((d) => {
-        if (timelineValueFormat && timelineValueFormat.value && timelineValueFormat.value !== '') {
-          const formattedValue = d?.value?.toLocaleString() || ''
-          return timelineValueFormat.value.replace('{{value}}', formattedValue)
+      .append('circle')
+      .attr('class', `${cls.point} chart-point`)
+      .attr('cx', d => xScale(d.year))
+      .attr('cy', d => yScale(d.value))
+      .attr('r', baseRadius)
+      .style('fill', d => (d.year === currentYear ? currentYearColor : s.color))
+      .style('stroke', '#fff')
+      .style('stroke-width', s.key === 'selected' ? 2 : 1)
+
+    if (s.key === 'selected') {
+      // Keyboard access: points can be focused (shows the tooltip) and activated (selects the year).
+      circles
+        .attr('tabindex', 0)
+        .attr('role', 'button')
+        .attr('aria-label', (d) => `Select year ${yearLabel(d.year)}, value ${formatChartValue(d.value)}`)
+        .on('keydown', function (event: KeyboardEvent, d) {
+          if (event.key === 'Enter' || event.key === ' ') {
+            event.preventDefault()
+            indicatorStore.setCurrentYear(d.year)
+          }
+        })
+        .on('focus', (_, d) => showHover(d.year))
+        .on('blur', () => hideHover())
+    }
+  })
+
+  // Position the end labels beside the last point of each line, spread apart so they don't collide.
+  const labelX = plotRight + END_LABEL_GAP
+  const ys = dodgeLabels(
+    labels.map((l) => yScale(l.last.value)),
+    margin.top,
+    xAxisY - END_LABEL_LINE_PX / 2,
+  )
+  labels.forEach((l, i) => {
+    l.text.attr('x', labelX).attr('y', ys[i])
+    l.text.selectAll('tspan').filter((_, j) => j === 0).attr('x', labelX)
+  })
+  labelGroup.raise()
+
+  // Hover: a vertical guide plus a tooltip listing every line's value for the nearest year.
+  const guide = svgElement.append('line')
+    .attr('class', 'hover-guide')
+    .attr('y1', margin.top)
+    .attr('y2', xAxisY)
+    .style('stroke', '#94a3b8')
+    .style('stroke-width', 1)
+    .style('pointer-events', 'none')
+    .style('display', 'none')
+
+  const nearestYear = (mx: number) =>
+    d3.least(yearTicks, (y) => Math.abs(xScale(y) - mx)) ?? yearTicks[0]
+
+  function showHover(year: number) {
+    const x = xScale(year)
+    guide.style('display', null).attr('x1', x).attr('x2', x)
+    svgElement.selectAll<SVGCircleElement, ValidPoint>('circle.chart-point')
+      .transition().duration(transitionMs())
+      .attr('r', (d) => (d.year === year ? 6 : baseRadius(d)))
+    const rows = series
+      .map((s) => {
+        const p = s.valid.find((v) => v.year === year)
+        return {
+          name: s.name,
+          color: s.color,
+          value: formatDisplayValue(p?.value),
+          sortValue: p ? p.value : -Infinity,
         }
-        return (d?.value?.toLocaleString() || '');
       })
+      .sort((a, b) => b.sortValue - a.sortValue)
+      .map(({ name, color, value }) => ({ name, color, value }))
+    tooltip.value = {
+      title: yearLabel(year),
+      rows,
+      x,
+      y: margin.top,
+      flip: x > width * 0.55,
+    }
   }
 
-}
-const hoveredGeo = ref('');
-const blueLineGeo = ref('Chester & Lancaster avg.');
-const hoveredGeoName = ref('');
-/** Geoid (or "statewide") for the hover overlay line — used when re-drawing after resize. */
-let lastHoveredFeatureId: string | null = null
-
-const addFeatureLine = (feature: string) => {
-  const statewide = feature.toLowerCase().includes("statewide")
-
-  const counties = {
-    '45023': 'Chester',
-    '45057': 'Lancaster',
-  }
-  hoveredGeo.value = counties[feature as keyof typeof counties] ?? feature;
-  if (!svg.value) return
-  updateChartDimensions()
-  const data = processData(feature)
-
-  if (data.length === 0) return
-
-  svgElement = d3.select(svg.value)
-    .attr('width', width)
-    .attr('height', height)
-
-  // Filter out null values for line chart
-  const validData = data.filter(d => d.value !== null && !isNaN(+d.value))
-
-  // Calculate scales
-  const xScale = createXScale(data)
-  if (!statewide) {
-    svgElement.append('rect')
-      .attr('class', `${statewide ? 'statewide-' : ''}data-feature-point-label-background`)
-      .attr('x', margin.left)
-      .attr('y', 0)
-      .attr('width', width)
-      .attr('height', height)
-      .style('fill', '#fff')
-      .style('opacity', 0.667)
-  }
-  // Create line generator
-  const line = d3.line<{ year: number; value: number | null }>()
-    .x(d => xScale(d.year))
-    .y(d => yScale(d.value!))
-    .curve(d3.curveMonotoneX)
-
-  d3.selectAll(`.${props.side} .data-feature-point`).remove()
-  d3.selectAll(`.${props.side} .data-feature-point-label`).remove()
-  d3.selectAll(`.${props.side} .data-feature-point-label-background`).remove()
-  d3.selectAll(`.${props.side} .timeline-feature-line`).remove()
-  if (statewide) {
-    d3.selectAll(`.${props.side} ${statewide ? 'statewide-' : ''}timeline-feature-line`).remove()
+  function hideHover() {
+    guide.style('display', 'none')
+    svgElement.selectAll<SVGCircleElement, ValidPoint>('circle.chart-point')
+      .transition().duration(transitionMs())
+      .attr('r', baseRadius)
+    tooltip.value = null
   }
 
-  // Add line
-  svgElement.append('path')
-    .datum(validData)
-    .attr('class', `${statewide ? 'statewide-' : ''}timeline-feature-line`)
-    .attr('d', line)
-    .style('fill', 'none')
-    .style('stroke', statewide ? statewideColor : hoveredColor)
-    .style('stroke-width', 1)
-
-  // Add data points
-  const circles = svgElement.selectAll(`.${statewide ? 'statewide-' : ''}data-feature-point`)
-    .data(validData)
-    .enter()
-    .append('circle')
-    .attr('class', `${statewide ? 'statewide-' : ''}data-feature-point`)
-    .attr('cx', d => xScale(d.year))
-    .attr('cy', d => yScale(d.value!))
-    .attr('r', 4)
-    .style('fill', statewide ? statewideColor : hoveredColor)
-    .style('stroke', '#fff')
-    .style('stroke-width', 1)
+  // Transparent layer over the plot that tracks the pointer. Clicking still selects the nearest year.
+  svgElement.append('rect')
+    .attr('class', 'hover-overlay')
+    .attr('x', margin.left)
+    .attr('y', 0)
+    .attr('width', Math.max(0, gridRight - margin.left))
+    .attr('height', xAxisY)
+    .style('fill', 'transparent')
     .style('cursor', 'pointer')
-    .on('click', (_, d) => {
-      //emit('yearSelected', d.year)
-      indicatorStore.setCurrentYear(d.year)
+    .on('mousemove', (event: MouseEvent) => {
+      const [mx] = d3.pointer(event)
+      showHover(nearestYear(mx))
     })
-    .on('mouseover', function (_, d) {
-      if (d.year !== indicatorStore.getCurrentYear()) {
-        d3.select(this).transition().duration(transitionMs()).attr('r', 6)
-      }
+    .on('mouseleave', () => hideHover())
+    .on('click', (event: MouseEvent) => {
+      const [mx] = d3.pointer(event)
+      indicatorStore.setCurrentYear(nearestYear(mx))
     })
-    .on('mouseout', function (_, d) {
-      if (d.year !== indicatorStore.getCurrentYear()) {
-        d3.select(this).transition().duration(transitionMs()).attr('r', 4)
-      }
-    })
-  // Highlight selected year
-  circles.filter(d => d.year === indicatorStore.getCurrentYear())
-    .style('fill', '#dc2626')
-    .attr('r', 5)
 
-  // Add text labels next to feature circles
-  // svgElement.selectAll(`.${statewide ? 'statewide-' : ''}data-feature-point-label`)
-  //   .data(validData)
-  //   .enter()
-  //   .append('rect')
-  //   .attr('class', `${statewide ? 'statewide-' : ''}data-feature-point-label-background`)
-  //   .attr('x', d => xScale(d.year) - 6)
-  //   .attr('y', d => yScale(d.value!) - 24)
-  //   .attr('width', 40)
-  //   .attr('height', 12)
-  //   .style('fill', '#fff')
-  //   .style('opacity', 0.75)
-
-  if (showValuesOnTimeline) {
-    svgElement.selectAll(`.${statewide ? 'statewide-' : ''}data-feature-point-label`)
-      .data(validData)
-      .enter()
-      .append('text')
-      .attr('class', `${statewide ? 'statewide-' : ''}data-feature-point-label`)
-      .attr('x', d => xScale(d.year))
-      .attr('y', d => yScale(d.value!) - 12)
-      .attr('text-anchor', 'left')
-      .style('font-size', '12px')
-      .style('font-weight', 'bold')
-      .style('fill', `${statewide ? '#7d7d7d' : '#f80'}`)
-      .style('pointer-events', 'none')
-      .text((d) => {
-        if (timelineValueFormat && timelineValueFormat.value && timelineValueFormat.value !== '') {
-          const formattedValue = d?.value?.toLocaleString() || ''
-          return timelineValueFormat.value.replace('{{value}}', formattedValue)
-        }
-        return (d?.value?.toLocaleString() || '');
-      })
-  }
+  // Keep the keyboard-focusable points above the hover layer.
+  svgElement.selectAll('circle.data-point').raise()
 }
-const createAxisOnly = (data: Array<{ year: number; value: number | null }>) => {
+
+/** Coalesce bursts of map hover events into one redraw per frame. */
+let renderQueued = false
+function scheduleRender() {
+  if (renderQueued) return
+  renderQueued = true
+  requestAnimationFrame(() => {
+    renderQueued = false
+    renderChart()
+  })
+}
+
+const createAxisOnly = (data: ChartPoint[]) => {
   const xScale = createXScale(data)
   const yearTicks = data.map((d) => d.year).filter((y) => !isNaN(y)).sort((a, b) => a - b)
   const xAxisY = height - margin.bottom
@@ -603,7 +684,7 @@ const createAxisOnly = (data: Array<{ year: number; value: number | null }>) => 
       .attr('x2', currentYearX)
       .attr('y1', margin.top)
       .attr('y2', xAxisY)
-      .style('stroke', '#dc2626')
+      .style('stroke', currentYearColor)
       .style('stroke-width', 1.5)
       .style('stroke-dasharray', '3,3')
       .style('opacity', 0.7)
@@ -619,7 +700,7 @@ const createAxisOnly = (data: Array<{ year: number; value: number | null }>) => 
     .text('No data available')
 }
 
-const createXScale = (data: Array<{ year: number; value: number | null }>) => {
+const createXScale = (data: ChartPoint[]) => {
   const years = data
     .map((d) => d.year)
     .filter((y) => y !== null && y !== undefined && !isNaN(Number(y)))
@@ -647,7 +728,6 @@ const getMinMaxValues = () => {
   const indicator = indicatorStore.getCurrentIndicator()
   const data = indicator?.google_sheets_data;
   if (!data) return { minValue: 0, maxValue: 100 }
-  //todo: this has to get min and max from all the  years, not just this year
   const yearValuePrefix = indicator?.timeline?.yearValuePrefix || '';
   let years = data.headerShortNames.filter(
     (year: string) => yearValuePrefix.length > 0 ? year.startsWith(yearValuePrefix) : YEAR_PATTERN.test(year) && !isNaN(Number(year))
@@ -678,10 +758,8 @@ const getMinMaxValues = () => {
   return { minValue: Math.floor(minValue * .95), maxValue: Math.ceil(maxValue * 1.05) };
 }
 
-const createYScale = (data: Array<{ year: number; value: number | null }>) => {
-  const values = data.map(d => d.value!).filter(v => v !== null && v !== undefined && !isNaN(+v))
-
-  if (values.length === 0) return d3.scaleLinear().domain([0, 100]).range([height - margin.bottom, margin.top])
+const createYScale = (data: ValidPoint[]) => {
+  if (data.length === 0) return d3.scaleLinear().domain([0, 100]).range([height - margin.bottom, margin.top])
 
   const { minValue, maxValue } = getMinMaxValues()
 
@@ -692,101 +770,58 @@ const createYScale = (data: Array<{ year: number; value: number | null }>) => {
 
 const handleIndicatorChange = async () => {
   // Indicator is already set by IndicatorSelector component
-  // Just recreate the chart
-  nextTick(() => {
-    createChart()
-    addFeatureLine('statewide')
-  })
+  nextTick(renderChart)
 }
-
-const showStatewide = computed(() => {
-  return indicatorStore?.getCurrentIndicator()?.google_sheets_data?.data?.find((feature: any) => feature?.geoid?.toLowerCase() === 'statewide') !== undefined && !indicatorStore?.getCurrentIndicator()?.timeline?.filterOut?.some((filter: string) => filter.toLowerCase() === 'statewide')
-}) as ComputedRef<boolean>
-
-//const emitter = inject('mitt') as Emitter<any>
-emitter.on('resize-maps', () => {
-  nextTick(() => {
-    updateChartDimensions()
-    createChart()
-    addFeatureLine('statewide')
-  })
-})
 
 let chartResizeObserver: ResizeObserver | null = null
 
-// Watch for data changes
+// Redraw when the indicator, year, or selected geography changes
 watch([() => indicatorStore.getCurrentIndicator(), () => indicatorStore.getCurrentYear(), () => indicatorStore.getCurrentGeoSelection()],
   () => {
-    nextTick(() => {
-      createChart()
-      addFeatureLine('statewide')
-    })
+    nextTick(renderChart)
   },
   { deep: true }
 )
 
+const onResizeMaps = () => {
+  nextTick(renderChart)
+}
+const onFeatureHovered = (feature: string | null) => {
+  lastHoveredFeatureId = feature
+  if (feature === null) hoveredGeoName.value = ''
+  scheduleRender()
+}
+const onFeatureNameClicked = (feature: string | null) => {
+  blueLineGeo.value = feature === null ? DEFAULT_SELECTED_NAME : (COUNTY_NAMES[feature] ?? feature)
+  scheduleRender()
+}
+const onFeatureNameHovered = (feature: string | null) => {
+  hoveredGeoName.value = feature || ''
+  scheduleRender()
+}
+
 onMounted(() => {
-  nextTick(() => {
-    createChart()
-    addFeatureLine('statewide')
-  })
+  nextTick(renderChart)
 
   if (typeof ResizeObserver !== 'undefined' && container.value) {
     chartResizeObserver = new ResizeObserver(() => {
-      nextTick(() => {
-        updateChartDimensions()
-        createChart()
-        if (lastHoveredFeatureId) {
-          addFeatureLine(lastHoveredFeatureId)
-        } else {
-          addFeatureLine('statewide')
-        }
-      })
+      nextTick(renderChart)
     })
     chartResizeObserver.observe(container.value)
   }
-  emitter.on(`feature-${props.side}-hovered`, (feature: string | null) => {
-    //if (props.side === 'left') {
-    d3.selectAll('.timeline-feature-line').remove()
-    d3.selectAll('.data-feature-point').remove()
-    d3.selectAll('.data-feature-point-label').remove()
-    d3.selectAll('.data-feature-point-label-background').remove()
-    if (feature === null) {
-      hoveredGeo.value = ''
-      lastHoveredFeatureId = null
-    } else {
-      lastHoveredFeatureId = feature
-      hoveredGeo.value = feature
-      addFeatureLine(feature)
-    }
-  })
-  emitter.on(`feature-name-${props.side}-clicked`, (feature: string | null) => {
- 
-    if (feature === null) {
-      blueLineGeo.value = 'Chester & Lancaster avg.';
-    } else {
-      const counties = {
-        '45023': 'Chester Co.',
-        '45057': 'Lancaster Co.',
-      }
-      blueLineGeo.value = counties[feature as keyof typeof counties] ?? feature;
-    }
-  })
-  emitter.on(`feature-name-${props.side}-hovered`, (feature: string | null) => {
-    if (!feature || feature === null) {
-      hoveredGeoName.value = ''
-    } else {
-      hoveredGeoName.value = feature;
-    }
-  })
-
+  emitter.on('resize-maps', onResizeMaps)
+  emitter.on(`feature-${props.side}-hovered`, onFeatureHovered)
+  emitter.on(`feature-name-${props.side}-clicked`, onFeatureNameClicked)
+  emitter.on(`feature-name-${props.side}-hovered`, onFeatureNameHovered)
 })
 
 onUnmounted(() => {
   chartResizeObserver?.disconnect()
   chartResizeObserver = null
-  emitter.off('feature-left-hovered', addFeatureLine)
-  emitter.off('feature-right-hovered', addFeatureLine)
+  emitter.off('resize-maps', onResizeMaps)
+  emitter.off(`feature-${props.side}-hovered`, onFeatureHovered)
+  emitter.off(`feature-name-${props.side}-clicked`, onFeatureNameClicked)
+  emitter.off(`feature-name-${props.side}-hovered`, onFeatureNameHovered)
 })
 </script>
 
@@ -1056,6 +1091,57 @@ onUnmounted(() => {
 
 .right .year-selector {
   /* left: calc(50% + 5px); */
+}
+
+.chart-toolbar {
+  display: flex;
+  justify-content: flex-end;
+  padding-bottom: 4px;
+}
+
+.timeline-tooltip {
+  position: absolute;
+  z-index: 2;
+  transform: translateX(12px);
+  background: #fff;
+  border: 1px solid #e5e7eb;
+  border-radius: 6px;
+  box-shadow: 0 4px 10px rgba(0, 0, 0, 0.12);
+  padding: 6px 8px;
+  font-size: 11px;
+  line-height: 1.4;
+  color: #374151;
+  white-space: nowrap;
+}
+
+.timeline-tooltip.flip {
+  transform: translateX(calc(-100% - 12px));
+}
+
+.timeline-visualization-container .timeline-tooltip,
+.timeline-visualization-container .timeline-tooltip * {
+  pointer-events: none;
+}
+
+.timeline-tooltip-title {
+  font-weight: 700;
+  font-size: 12px;
+  color: #111827;
+  margin-bottom: 2px;
+}
+
+.timeline-tooltip-row {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.timeline-tooltip-swatch {
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  flex: 0 0 auto;
 }
 </style>
 <style>
