@@ -11,7 +11,7 @@
       "short_name": "protected_land",
       "timeline": {
         "yearValuePrefix": "count_",
-        "yearValueShortFormat": "{{value}}%",
+        "yearValueShortFormat": "{{value}} acres",
         "filterOut": []
       },
       "popup": {
@@ -45,22 +45,22 @@
       "short_name": "pollution",
       "timeline": {
         "yearValuePrefix": "pct_",
-        "yearValueShortFormat": "{{value}}%",
+        "yearValueShortFormat": "{{value}} µg/m³",
         "filterOut": []
       },
       "popup": {
         "popup_legend": {
-          "title": "% of days",
+          "title": "Average daily PM2.5 (µg/m³)",
           "subtitle": null
         },
         "format": {
-          "title": "{{pct}}%",
+          "title": "{{pct}} µg/m³",
           "subtitle": null
         }
       },
       "legend": {
         "title-column": "pct",
-        "title": "{{pct}}% of residents"
+        "title": "{{pct}} µg/m³"
       },
       "tooltip-info": "Outdoor air pollution has direct health impacts (e.g. bronchitis, decreased lung function, asthma, and premature mortality), environmental consequences (e.g. acid rain, ozone layer depletion, visibility impairment, and damage to crops and structures), and economic and social impacts (e.g. increased healthcare costs, lost productivity, and lower quality of life)."
     },
@@ -75,7 +75,7 @@
       "short_name": "protected_land_awards",
       "timeline": {
         "yearValuePrefix": "count_",
-        "yearValueShortFormat": "{{value}}%",
+        "yearValueShortFormat": "${{value}}",
         "filterOut": []
       },
       "popup": {

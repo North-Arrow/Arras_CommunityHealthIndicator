@@ -133,7 +133,7 @@
       "tooltip-info": "Heart disease is a leading cause of death and disability. Monitoring mortality rates helps identify the prevalence of risk factors (such as obesity, smoking, and hypertension) and assesses the effectiveness of local healthcare systems in managing chronic cardiovascular conditions."
     },
     {
-      "title": "Percent of babies born with low birth rate",
+      "title": "Percent of babies born with low birth weight",
       "data_source": "kids_count",
       "short_title": "Low Birth Weight",
       "geotype": "county",
