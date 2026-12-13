@@ -11,7 +11,7 @@
       "short_name": "grandchildren",
       "timeline": {
         "yearValuePrefix": "pct_",
-        "yearValueShortFormat": "{{value}}",
+        "yearValueShortFormat": "{{value}}%",
         "filterOut": []
       },
       "popup": {
@@ -210,7 +210,7 @@
       "short_name": "soc_associations",
       "timeline": {
         "yearValuePrefix": "pct_",
-        "yearValueShortFormat": "{{value}}%",
+        "yearValueShortFormat": "{{value}} per 10k",
         "filterOut": []
       },
       "popup": {
