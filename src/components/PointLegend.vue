@@ -117,13 +117,13 @@ const secondaryTitle = computed(() => {
   const titleTemplate = props.selectedIndicator?.legend?.['secondary-title'] as string | undefined;
   const minValue = indicatorLevelStore.getMinValue(secondaryTitleColumn.value as 'count' | 'pop' | 'pct' | 'acres' | 'rate') ?? 0;
   const maxValue = indicatorLevelStore.getMaxValue(secondaryTitleColumn.value as 'count' | 'pop' | 'pct' | 'acres' | 'rate') ?? 0;
-  const midValue = ((minValue + maxValue) / 2).toFixed(0).toLocaleString();
+  const midValue = (minValue + maxValue) / 2;
 
   if (titleTemplate) {
     return {
-      min: titleTemplate.replace(`{{${secondaryTitleColumn.value}}}`, minValue.toLocaleString() ?? '0'),
-      mid: titleTemplate.replace(`{{${secondaryTitleColumn.value}}}`, midValue.toLocaleString() ?? '0'),
-      max: titleTemplate.replace(`{{${secondaryTitleColumn.value}}}`, maxValue.toLocaleString() ?? '0'),
+      min: titleTemplate.replace(`{{${secondaryTitleColumn.value}}}`, legendNumber(minValue, secondaryTitleColumn.value)),
+      mid: titleTemplate.replace(`{{${secondaryTitleColumn.value}}}`, legendNumber(midValue, secondaryTitleColumn.value)),
+      max: titleTemplate.replace(`{{${secondaryTitleColumn.value}}}`, legendNumber(maxValue, secondaryTitleColumn.value)),
     }
   }
   return {
@@ -134,19 +134,25 @@ const secondaryTitle = computed(() => {
 })
 
 
+/** Counts of people (students, children) are whole numbers; other values keep one decimal. */
+function legendNumber(value: number, column: string | undefined) {
+  const n = column === 'count' || column === 'pop' ? Math.round(value) : Math.round(value * 10) / 10
+  return n.toLocaleString()
+}
+
 const legendTitle = computed(() => {
   const titleTemplate = props.selectedIndicator?.legend?.['title'] as string | undefined;
   const titleColumn = props.selectedIndicator?.legend?.['title-column'] as 'count' | 'pop' | 'pct' | 'acres' | 'rate' | undefined;
   const minValue = indicatorLevelStore.getMinValue(titleColumn as 'count' | 'pop' | 'pct' | 'acres' | 'rate') ?? 0;
   const maxValue = indicatorLevelStore.getMaxValue(titleColumn as 'count' | 'pop' | 'pct' | 'acres' | 'rate') ?? 0;
-  const midValue = +(((minValue + maxValue) / 2).toFixed(0)).toLocaleString();
+  const midValue = (minValue + maxValue) / 2;
 
 
   if (titleTemplate) {
     return {
-      min: titleTemplate.replace(`{{${titleColumn}}}`, minValue.toLocaleString() ?? '0'),
-      mid: titleTemplate.replace(`{{${titleColumn}}}`, midValue.toLocaleString() ?? '0'),
-      max: titleTemplate.replace(`{{${titleColumn}}}`, maxValue.toLocaleString() ?? '0'),
+      min: titleTemplate.replace(`{{${titleColumn}}}`, legendNumber(minValue, titleColumn)),
+      mid: titleTemplate.replace(`{{${titleColumn}}}`, legendNumber(midValue, titleColumn)),
+      max: titleTemplate.replace(`{{${titleColumn}}}`, legendNumber(maxValue, titleColumn)),
     }
   }
   return {

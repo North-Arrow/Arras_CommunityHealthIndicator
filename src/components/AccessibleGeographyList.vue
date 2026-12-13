@@ -1,5 +1,5 @@
 <template>
-  <div class="a11y-geo-list" :class="{ 'a11y-geo-list--right': side === 'right' }">
+  <div ref="root" class="a11y-geo-list" :class="{ 'a11y-geo-list--right': side === 'right' }">
     <label :id="labelId" class="a11y-geo-list__label">Browse geographies ({{ side }} map)</label>
     <v-autocomplete
       :model-value="selectedGeoid"
@@ -18,7 +18,7 @@
 </template>
 
 <script lang="ts" setup>
-import { computed, ref, watch, inject } from 'vue'
+import { computed, ref, watch, inject, nextTick, onMounted, onUnmounted } from 'vue'
 import { useIndicatorLevelStore } from '../stores/indicatorLevelStore'
 import type { Emitter } from 'mitt'
 
@@ -63,6 +63,64 @@ watch(
   () => {
     selectedGeoid.value = null
   },
+)
+
+/*
+ * Keep the box clear of the map legend. Tall legends (e.g. the school indicators' circle
+ * legend) reach down past the box's usual spot, so when the two would overlap the box moves
+ * to just below the legend.
+ */
+const root = ref<HTMLElement | null>(null)
+let resizeObserver: ResizeObserver | null = null
+let observedLegend: HTMLElement | null = null
+
+function findLegend(): HTMLElement | null {
+  return root.value?.parentElement?.querySelector<HTMLElement>(`.color-legend.${props.side} .legend-container`) ?? null
+}
+
+function placeBelowLegend() {
+  const el = root.value
+  if (!el) return
+  el.style.top = ''
+  const legend = findLegend()
+  const parent = el.offsetParent as HTMLElement | null
+  if (!legend || !parent || el.offsetHeight === 0) return
+  const lb = legend.getBoundingClientRect()
+  const eb = el.getBoundingClientRect()
+  const pb = parent.getBoundingClientRect()
+  const overlapsX = lb.left < eb.right && lb.right > eb.left
+  const legendBottom = lb.bottom - pb.top + 8
+  if (overlapsX && legendBottom > el.offsetTop) el.style.top = `${legendBottom}px`
+}
+
+function observeLegend() {
+  if (!resizeObserver) return
+  const legend = findLegend()
+  if (legend === observedLegend) return
+  if (observedLegend) resizeObserver.unobserve(observedLegend)
+  observedLegend = legend
+  if (legend) resizeObserver.observe(legend)
+}
+
+onMounted(() => {
+  if (typeof ResizeObserver !== 'undefined') {
+    resizeObserver = new ResizeObserver(() => placeBelowLegend())
+    if (root.value) resizeObserver.observe(root.value)
+  }
+  window.addEventListener('resize', placeBelowLegend)
+  nextTick(() => { observeLegend(); placeBelowLegend() })
+})
+
+onUnmounted(() => {
+  resizeObserver?.disconnect()
+  resizeObserver = null
+  window.removeEventListener('resize', placeBelowLegend)
+})
+
+// The legend component is swapped when the indicator changes (area vs. point legend).
+watch(
+  () => indicatorStore.getCurrentIndicator()?.short_name,
+  () => nextTick(() => { observeLegend(); placeBelowLegend() }),
 )
 
 function onSelect(geoid: string | number | null) {

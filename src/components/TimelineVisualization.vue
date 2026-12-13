@@ -113,6 +113,8 @@ const END_LABEL_GAP = 8
 const END_LABEL_MAX_SHARE = 0.22
 const END_LABEL_MIN_WIDTH = 140
 const DEFAULT_MARGIN_RIGHT = 6
+/** A zoomed-in y-axis always spans at least this share of the highest value shown. */
+const Y_MIN_SPAN_SHARE = 0.5
 
 type ChartPoint = { year: number; value: number | null }
 type ValidPoint = { year: number; value: number }
@@ -297,7 +299,6 @@ const downloadCsvData = async () => {
   }
 }
 
-const blueLineGeo = ref(DEFAULT_SELECTED_NAME);
 const hoveredGeoName = ref('');
 /** Geoid of the map feature under the pointer, drawn as the orange line. */
 let lastHoveredFeatureId: string | null = null
@@ -305,6 +306,22 @@ let lastHoveredFeatureId: string | null = null
 const showStatewide = computed(() => {
   return indicatorStore?.getCurrentIndicator()?.google_sheets_data?.data?.find((feature: any) => feature?.geoid?.toLowerCase() === 'statewide') !== undefined && !indicatorStore?.getCurrentIndicator()?.timeline?.filterOut?.some((filter: string) => filter.toLowerCase() === 'statewide')
 }) as ComputedRef<boolean>
+
+/**
+ * Display name for a geography: the sheet's `name` column when it has one (schools,
+ * facilities), the county name, "Chester & Lancaster" for the overall row, else the geoid.
+ * Read from the data itself so the label always matches the line that is drawn.
+ */
+function geoDisplayName(geoid: string | null | undefined): string {
+  const id = String(geoid ?? '').trim()
+  if (!id || id.toLowerCase() === 'overall') return DEFAULT_SELECTED_NAME
+  if (id.toLowerCase() === 'statewide') return 'Statewide'
+  if (COUNTY_NAMES[id]) return COUNTY_NAMES[id]
+  const rows = indicatorStore.getCurrentIndicator()?.google_sheets_data?.data ?? []
+  const row = rows.find((r: Record<string, any>) => String(r.geoid) === id)
+  const name = row?.name != null ? String(row.name).trim() : ''
+  return name || id
+}
 
 function toValid(data: ChartPoint[]): ValidPoint[] {
   return data
@@ -316,7 +333,7 @@ function toValid(data: ChartPoint[]): ValidPoint[] {
 function buildSeries(selectedData: ChartPoint[]): ChartSeries[] {
   const list: ChartSeries[] = [{
     key: 'selected',
-    name: blueLineGeo.value,
+    name: geoDisplayName(indicatorStore.getCurrentGeoSelection()),
     color: selectedColor,
     textColor: '#1d4ed8',
     strokeWidth: 2,
@@ -335,7 +352,7 @@ function buildSeries(selectedData: ChartPoint[]): ChartSeries[] {
   if (lastHoveredFeatureId) {
     list.push({
       key: 'hovered',
-      name: hoveredGeoName.value || COUNTY_NAMES[lastHoveredFeatureId] || lastHoveredFeatureId,
+      name: hoveredGeoName.value || geoDisplayName(lastHoveredFeatureId),
       color: hoveredColor,
       textColor: '#c2410c',
       strokeWidth: 1,
@@ -426,6 +443,13 @@ const renderChart = () => {
     return
   }
   const series = allSeries.filter((s) => s.valid.length > 0)
+
+  // Only one year of data: a trend line would be a lone dot, so show the values instead.
+  const yearsWithData = new Set(series.flatMap((s) => s.valid.map((p) => p.year)))
+  if (yearsWithData.size === 1) {
+    renderSingleYear(series, [...yearsWithData][0], data)
+    return
+  }
 
   updateChartTable(data, series)
   const indicator = indicatorStore.getCurrentIndicator() as { short_title?: string; title?: string } | null
@@ -686,6 +710,41 @@ const renderChart = () => {
   svgElement.selectAll('circle.data-point').raise()
 }
 
+/** One year of data: a short note and each line's value, in place of a trend chart. */
+function renderSingleYear(series: ChartSeries[], year: number, data: ChartPoint[]) {
+  margin.right = DEFAULT_MARGIN_RIGHT
+  updateChartTable(data, series)
+  chartAriaLabel.value = `Only one year of data (${yearLabel(year)}); no trend to show yet`
+
+  const left = margin.left
+  const g = svgElement.append('g').attr('class', 'single-year')
+  g.append('text')
+    .attr('x', left)
+    .attr('y', margin.top + 10)
+    .style('font-size', '12px')
+    .style('fill', '#6b7280')
+    .text(`Only one year of data so far (${yearLabel(year)}), so there is no trend to show yet.`)
+
+  const rowH = 22
+  series
+    .map((s) => ({ s, value: s.valid[0].value }))
+    .sort((a, b) => b.value - a.value)
+    .forEach(({ s, value }, i) => {
+      const y = margin.top + 40 + i * rowH
+      g.append('circle')
+        .attr('cx', left + 5)
+        .attr('cy', y - 4)
+        .attr('r', 5)
+        .style('fill', s.color)
+      const t = g.append('text')
+        .attr('x', left + 16)
+        .attr('y', y)
+        .style('font-size', '14px')
+      t.append('tspan').style('fill', s.textColor).style('font-weight', '600').text(s.name)
+      t.append('tspan').attr('dx', 6).style('fill', s.textColor).style('font-weight', '700').text(formatDisplayValue(value))
+    })
+}
+
 /** Coalesce bursts of map hover events into one redraw per frame. */
 let renderQueued = false
 function scheduleRender() {
@@ -769,8 +828,11 @@ const createXScale = (data: ChartPoint[]) => {
     .range([plotLeft, plotRight])
 }
 /**
- * Fit the y-axis to the lines currently drawn (selected, statewide, hovered), with a little
- * headroom, rounded to tidy tick values. Percentages near zero keep a zero baseline.
+ * Y-axis for the lines currently drawn (selected, statewide, hovered).
+ * - Starts at 0 unless the values sit high above it (e.g. graduation rates around 80%).
+ * - When it does zoom in, the axis still spans at least half of the top value, so small
+ *   differences (14.0% vs 14.5%) are not stretched to fill the whole chart.
+ * - Negative values (population change) get room below as well.
  */
 const createYScale = (values: number[]) => {
   const range: [number, number] = [height - margin.bottom, margin.top]
@@ -778,11 +840,18 @@ const createYScale = (values: number[]) => {
 
   const lo = Math.min(...values)
   const hi = Math.max(...values)
-  const pad = (hi - lo) * 0.15 || Math.abs(hi) * 0.1 || 1
-  const lower = lo >= 0 ? Math.max(0, lo - pad) : lo - pad
+  const pad = Math.max((hi - lo) * 0.15, Math.abs(hi) * 0.05) || 1
+  const top = hi + pad
+  let lower: number
+  if (lo < 0) {
+    lower = lo - pad
+  } else {
+    lower = Math.max(0, Math.min(lo - pad, top - Math.abs(hi) * Y_MIN_SPAN_SHARE))
+    if (lower < Math.abs(hi) * 0.25) lower = 0
+  }
 
   return d3.scaleLinear()
-    .domain([lower, hi + pad])
+    .domain([lower, top])
     .nice(5)
     .range(range)
 }
@@ -810,10 +879,6 @@ const onFeatureHovered = (feature: string | null) => {
   if (feature === null) hoveredGeoName.value = ''
   scheduleRender()
 }
-const onFeatureNameClicked = (feature: string | null) => {
-  blueLineGeo.value = feature === null ? DEFAULT_SELECTED_NAME : (COUNTY_NAMES[feature] ?? feature)
-  scheduleRender()
-}
 const onFeatureNameHovered = (feature: string | null) => {
   hoveredGeoName.value = feature || ''
   scheduleRender()
@@ -830,7 +895,6 @@ onMounted(() => {
   }
   emitter.on('resize-maps', onResizeMaps)
   emitter.on(`feature-${props.side}-hovered`, onFeatureHovered)
-  emitter.on(`feature-name-${props.side}-clicked`, onFeatureNameClicked)
   emitter.on(`feature-name-${props.side}-hovered`, onFeatureNameHovered)
 })
 
@@ -839,7 +903,6 @@ onUnmounted(() => {
   chartResizeObserver = null
   emitter.off('resize-maps', onResizeMaps)
   emitter.off(`feature-${props.side}-hovered`, onFeatureHovered)
-  emitter.off(`feature-name-${props.side}-clicked`, onFeatureNameClicked)
   emitter.off(`feature-name-${props.side}-hovered`, onFeatureNameHovered)
 })
 </script>
