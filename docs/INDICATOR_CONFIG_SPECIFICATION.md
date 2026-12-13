@@ -180,6 +180,8 @@ Allowed `geotype` values are defined in `main.json` → `geo` (see `tract`, `cou
   - `title-column` (string) - Column type for primary title (SHOULD be used when `title` uses placeholders like `{{pct}}`)
   - `secondary-title-column` (string) - Column type for secondary title
   - `secondary-title` (string) - Secondary legend title format string
+  - `caption` (string) - Wording for the unit line under the scale. By default the legend shows only the numbers at the ends of the scale (keeping a leading `$` or trailing `%`) and says the rest of `title` once underneath: `"{{rate}} per 100,000 residents"` shows `200` … `325.8` with the caption "per 100,000 residents", and `"{{pct}}% of adults"` shows `0.79%` … `61.54%` with "Share of adults". Set `caption` when that automatic wording reads oddly (e.g. `"deaths per 100,000 residents"`).
+  - `secondary-caption` (string) - The same, for a point legend's color scale (`secondary-title`).
 - **Note**: If `title-column` is provided, `title` SHOULD use the corresponding placeholder (e.g., `{{pct}}` if `title-column` is `"pct"`)
 - **Example**:
   ```json

@@ -54,6 +54,9 @@
                 </span>
               </td>
             </tr>
+            <tr v-if="legendTitle.caption">
+              <td colspan="3" class="legend-caption">{{ legendTitle.caption }}</td>
+            </tr>
           </tbody>
         </table>
         
@@ -70,6 +73,9 @@
               <td style="text-align: right;"><span class="max-label">{{ secondaryTitle?.max.toLocaleString() }}</span>
               </td>
             </tr>
+            <tr v-if="secondaryTitle.caption">
+              <td colspan="3" class="legend-caption">{{ secondaryTitle.caption }}</td>
+            </tr>
           </tbody>
 
         </table>
@@ -84,6 +90,7 @@
 <script lang="ts" setup>
 import { computed, inject } from 'vue'
 import { useIndicatorLevelStore } from '../stores/indicatorLevelStore'
+import { splitLegendTemplate, legendValue } from '../utils/legendUnits'
 //import { storeToRefs } from 'pinia'
 const arrasBranding = inject('arrasBranding') as any
 
@@ -120,16 +127,20 @@ const secondaryTitle = computed(() => {
   const midValue = (minValue + maxValue) / 2;
 
   if (titleTemplate) {
+    const col = secondaryTitleColumn.value
+    const parts = splitLegendTemplate(titleTemplate, col, props.selectedIndicator?.legend?.['secondary-caption'])
     return {
-      min: titleTemplate.replace(`{{${secondaryTitleColumn.value}}}`, legendNumber(minValue, secondaryTitleColumn.value)),
-      mid: titleTemplate.replace(`{{${secondaryTitleColumn.value}}}`, legendNumber(midValue, secondaryTitleColumn.value)),
-      max: titleTemplate.replace(`{{${secondaryTitleColumn.value}}}`, legendNumber(maxValue, secondaryTitleColumn.value)),
+      min: legendValue(parts, legendNumber(minValue, col)),
+      mid: legendValue(parts, legendNumber(midValue, col)),
+      max: legendValue(parts, legendNumber(maxValue, col)),
+      caption: parts.caption,
     }
   }
   return {
     min: '',
     mid: '',
     max: '',
+    caption: '',
   }
 })
 
@@ -149,16 +160,20 @@ const legendTitle = computed(() => {
 
 
   if (titleTemplate) {
+    // Numbers under the circles; the unit is said once in the caption below.
+    const parts = splitLegendTemplate(titleTemplate, titleColumn, props.selectedIndicator?.legend?.caption)
     return {
-      min: titleTemplate.replace(`{{${titleColumn}}}`, legendNumber(minValue, titleColumn)),
-      mid: titleTemplate.replace(`{{${titleColumn}}}`, legendNumber(midValue, titleColumn)),
-      max: titleTemplate.replace(`{{${titleColumn}}}`, legendNumber(maxValue, titleColumn)),
+      min: legendValue(parts, legendNumber(minValue, titleColumn)),
+      mid: legendValue(parts, legendNumber(midValue, titleColumn)),
+      max: legendValue(parts, legendNumber(maxValue, titleColumn)),
+      caption: parts.caption,
     }
   }
   return {
     min: '',
     mid: '',
     max: '',
+    caption: '',
   }
 })
 
@@ -244,6 +259,13 @@ const minColor = computed(() => {
   border: 1px solid #e5e7eb;
   border-radius: 5px;
   box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.1);
+}
+
+.legend-caption {
+  text-align: center;
+  font-size: 10px;
+  color: #6b7280;
+  margin: 1px 0 4px;
 }
 
 .legend-icon-container {

@@ -134,6 +134,7 @@
         }
       },
       "legend": {
+        "caption": "change over 10 years",
         "title-column": "pct",
         "title": "{{pct}}% change"
       },
@@ -224,6 +225,7 @@
         }
       },
       "legend": {
+        "caption": "social associations per 10,000 residents",
         "title-column": "pct",
         "title": "{{pct}} rate of social associations per 10,000 residents"
       },
