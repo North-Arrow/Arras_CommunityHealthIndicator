@@ -94,7 +94,7 @@ const hoveredColor = '#f80';
 const statewideColor = '#7d7d7d';
 const currentYearColor = '#dc2626';
 
-const DEFAULT_SELECTED_NAME = 'Chester & Lancaster avg.'
+const DEFAULT_SELECTED_NAME = 'Chester & Lancaster'
 const COUNTY_NAMES: Record<string, string> = {
   '45023': 'Chester Co.',
   '45057': 'Lancaster Co.',
