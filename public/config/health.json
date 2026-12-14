@@ -124,6 +124,7 @@
         }
       },
       "legend": {
+        "caption": "deaths per 100,000 residents",
         "title-column": "rate",
         "title": "{{rate}} per 100,000 residents"
       },
@@ -190,6 +191,7 @@
         }
       },
       "legend": {
+        "caption": "deaths per 100,000 residents",
         "title-column": "rate",
         "title": "{{rate}} per 100,000 residents"
       },

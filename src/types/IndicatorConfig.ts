@@ -6,6 +6,10 @@ export interface IndicatorConfig {
     legend?: {
         /** Short plain-language note for legends (e.g. bubble size + color scale). */
         narrative?: string;
+        /** Unit line under the scale; overrides the wording taken from `title` (see legendUnits.ts). */
+        caption?: string;
+        /** Same as `caption`, for a point legend's color scale (`secondary-title`). */
+        'secondary-caption'?: string;
         extra_layers?: {
             styling: any;
             layer_name?: string | null;

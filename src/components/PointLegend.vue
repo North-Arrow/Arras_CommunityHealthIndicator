@@ -18,61 +18,52 @@
           {{ pointLegendNarrative }}
         </p>
 
-        <table class="legend-icon-container" v-if="legendTitle.min !== '' && legendTitle.max !== '' && legendTitle.mid !== ''">
-          <tbody>
-            
-            <tr>
-              <td style="text-align: left; vertical-align: bottom;">
-                <span style="display: inline-block; width: 8px; height: 8px; border-radius: 50%;"
-                  :style="{ border: `1px solid black` }">
-                </span>
-              </td>
-              <td style="text-align: center; vertical-align: bottom;">
-                <span style="display: inline-block; width: 16px; height: 16px; border-radius: 50%;"
-                  :style="{ border: `1px solid black` }">
-                </span>
-              </td>
-              <td style="text-align: right; vertical-align: bottom;"><span
-                  style="display: inline-block; width: 32px; height: 32px; border-radius: 50%;"
-                  :style="{ border: `1px solid black` }" />
-                </td>
-            </tr>
-            <tr class="legend-labels">
-              <td style="text-align: left;">
-                <span class="min-label">
-                  {{ legendTitle.min ?? '' }}
-                </span>
-              </td>
-              <td style="text-align: center;">
-                <span class="mid-label">
-                  {{ legendTitle.mid.toLocaleString() ?? '' }}
-                </span>
-              </td>
-              <td style="text-align: right;">
-                <span class="max-label">
-                  {{ legendTitle.max ?? '' }}
-                </span>
-              </td>
-            </tr>
-          </tbody>
-        </table>
-        
+        <!-- Size and color scales sit side by side to keep the card short. -->
+        <div class="point-legend-row">
+          <div class="point-legend-col" v-if="legendTitle.min !== '' && legendTitle.max !== '' && legendTitle.mid !== ''">
+            <table class="legend-icon-container">
+              <tbody>
+                <tr>
+                  <td style="text-align: left; vertical-align: bottom;">
+                    <span class="size-dot" style="width: 6px; height: 6px;"></span>
+                  </td>
+                  <td style="text-align: center; vertical-align: bottom;">
+                    <span class="size-dot" style="width: 12px; height: 12px;"></span>
+                  </td>
+                  <td style="text-align: right; vertical-align: bottom;">
+                    <span class="size-dot" style="width: 22px; height: 22px;"></span>
+                  </td>
+                </tr>
+                <tr class="legend-labels">
+                  <td style="text-align: left;"><span class="min-label">{{ legendTitle.min ?? '' }}</span></td>
+                  <td style="text-align: center;"><span class="mid-label">{{ legendTitle.mid ?? '' }}</span></td>
+                  <td style="text-align: right;"><span class="max-label">{{ legendTitle.max ?? '' }}</span></td>
+                </tr>
+                <tr v-if="legendTitle.caption">
+                  <td colspan="3" class="legend-caption">{{ legendTitle.caption }}</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
 
-        <div v-if="secondaryTitleColumn" class="gradient-bar" :style="{ width:'100%',
-            background: `linear-gradient(to right, ${minColor}, ${maxColor})`
-          }"></div>
-        <table v-if="secondaryTitleColumn" class="legend-icon-container">
-          <tbody>
-            <tr class="legend-labels">
-              <td style="text-align: left;"><span class="min-label">{{ secondaryTitle?.min.toLocaleString() }}</span>
-              </td>
-              <td style="text-align: center;"><span class="mid-label">{{ secondaryTitle?.mid.toLocaleString() }}</span></td>
-              <td style="text-align: right;"><span class="max-label">{{ secondaryTitle?.max.toLocaleString() }}</span>
-              </td>
-            </tr>
-          </tbody>
-
-        </table>
+          <div class="point-legend-col" v-if="secondaryTitleColumn">
+            <div class="gradient-bar" :style="{ width: '100%',
+                background: `linear-gradient(to right, ${minColor}, ${maxColor})`
+              }"></div>
+            <table class="legend-icon-container">
+              <tbody>
+                <tr class="legend-labels">
+                  <td style="text-align: left;"><span class="min-label">{{ secondaryTitle?.min }}</span></td>
+                  <td style="text-align: center;"><span class="mid-label">{{ secondaryTitle?.mid }}</span></td>
+                  <td style="text-align: right;"><span class="max-label">{{ secondaryTitle?.max }}</span></td>
+                </tr>
+                <tr v-if="secondaryTitle.caption">
+                  <td colspan="3" class="legend-caption">{{ secondaryTitle.caption }}</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
         <div v-show="source" class="data-source">Data Source: <a :href="source?.url" target="_blank" rel="noopener noreferrer">{{ source?.text }}<span class="opens-new-tab"></span> <v-icon icon="mdi-open-in-new" size="12" aria-hidden="true" /></a></div>
       </div>
       
@@ -84,6 +75,7 @@
 <script lang="ts" setup>
 import { computed, inject } from 'vue'
 import { useIndicatorLevelStore } from '../stores/indicatorLevelStore'
+import { splitLegendTemplate, legendValue } from '../utils/legendUnits'
 //import { storeToRefs } from 'pinia'
 const arrasBranding = inject('arrasBranding') as any
 
@@ -120,16 +112,20 @@ const secondaryTitle = computed(() => {
   const midValue = (minValue + maxValue) / 2;
 
   if (titleTemplate) {
+    const col = secondaryTitleColumn.value
+    const parts = splitLegendTemplate(titleTemplate, col, props.selectedIndicator?.legend?.['secondary-caption'])
     return {
-      min: titleTemplate.replace(`{{${secondaryTitleColumn.value}}}`, legendNumber(minValue, secondaryTitleColumn.value)),
-      mid: titleTemplate.replace(`{{${secondaryTitleColumn.value}}}`, legendNumber(midValue, secondaryTitleColumn.value)),
-      max: titleTemplate.replace(`{{${secondaryTitleColumn.value}}}`, legendNumber(maxValue, secondaryTitleColumn.value)),
+      min: legendValue(parts, legendNumber(minValue, col)),
+      mid: legendValue(parts, legendNumber(midValue, col)),
+      max: legendValue(parts, legendNumber(maxValue, col)),
+      caption: parts.caption,
     }
   }
   return {
     min: '',
     mid: '',
     max: '',
+    caption: '',
   }
 })
 
@@ -149,16 +145,20 @@ const legendTitle = computed(() => {
 
 
   if (titleTemplate) {
+    // Numbers under the circles; the unit is said once in the caption below.
+    const parts = splitLegendTemplate(titleTemplate, titleColumn, props.selectedIndicator?.legend?.caption)
     return {
-      min: titleTemplate.replace(`{{${titleColumn}}}`, legendNumber(minValue, titleColumn)),
-      mid: titleTemplate.replace(`{{${titleColumn}}}`, legendNumber(midValue, titleColumn)),
-      max: titleTemplate.replace(`{{${titleColumn}}}`, legendNumber(maxValue, titleColumn)),
+      min: legendValue(parts, legendNumber(minValue, titleColumn)),
+      mid: legendValue(parts, legendNumber(midValue, titleColumn)),
+      max: legendValue(parts, legendNumber(maxValue, titleColumn)),
+      caption: parts.caption,
     }
   }
   return {
     min: '',
     mid: '',
     max: '',
+    caption: '',
   }
 })
 
@@ -246,15 +246,37 @@ const minColor = computed(() => {
   box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.1);
 }
 
+.legend-caption {
+  text-align: center;
+  font-size: 10px;
+  color: #6b7280;
+  font-weight: normal;
+  padding-top: 1px !important;
+}
+
+.point-legend-row {
+  display: flex;
+  align-items: flex-end;
+  gap: 16px;
+  padding: 4px 0 4px;
+  border-bottom: 1px solid #e5e7eb;
+}
+
+.point-legend-col {
+  flex: 1 1 0;
+  min-width: 0;
+}
+
+.size-dot {
+  display: inline-block;
+  border-radius: 50%;
+  border: 1px solid black;
+}
+
 .legend-icon-container {
   width: 100%;
   margin: 0 auto;
-  /* border-collapse: collapse;
-  vertical-align: middle; */
-  justify-content: space-around;
-  margin-bottom: 8px;
-  padding-bottom: 4px;
-  border-bottom: 1px solid #e5e7eb;
+  border-collapse: collapse;
 }
 
 .legend-icon-container td {

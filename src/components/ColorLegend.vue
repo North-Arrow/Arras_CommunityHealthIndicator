@@ -36,6 +36,7 @@
           <span class="mid-label" v-if="legendTitle.mid">{{ legendTitle.mid }}</span>
           <span class="max-label">{{ legendTitle.max }}</span>
         </div>
+        <div class="legend-caption" v-if="legendTitle.caption">{{ legendTitle.caption }}</div>
 
         <div class="extra-layer" v-if="extraLayerHtml" v-html="extraLayerHtml"></div>
         <div v-show="source" class="data-source">Data Source: <a :href="source?.url" target="_blank" rel="noopener noreferrer">{{ source?.text }}
@@ -51,6 +52,7 @@
 import { computed } from 'vue'
 import { inject } from 'vue'
 import { useIndicatorLevelStore } from '../stores/indicatorLevelStore'
+import { splitLegendTemplate, legendValue, legendFullText } from '../utils/legendUnits'
 
 const arrasBranding = inject('arrasBranding') as any
 interface Props {
@@ -77,16 +79,29 @@ const legendTitle = computed(() => {
 
 
   if (titleTemplate) {
+    // Numbers at the ends of the scale; the unit is said once in the caption below.
+    const parts = splitLegendTemplate(titleTemplate, titleColumn, props.selectedIndicator?.legend?.caption)
+    const minText = (+minValue).toLocaleString()
+    const maxText = (+maxValue).toLocaleString()
+    const midText = typeof midValue === 'number' ? (+midValue).toLocaleString() : null
     return {
-      min: titleTemplate.replace(`{{${titleColumn}}}`, (+minValue).toLocaleString()),
-      mid: typeof midValue === 'number' ? titleTemplate.replace(`{{${titleColumn}}}`, (+midValue).toLocaleString()) : null,
-      max: titleTemplate.replace(`{{${titleColumn}}}`, (+maxValue).toLocaleString())
+      min: legendValue(parts, minText),
+      mid: midText === null ? null : legendValue(parts, midText),
+      max: legendValue(parts, maxText),
+      caption: parts.caption,
+      fullMin: legendFullText(parts, minText),
+      fullMid: midText === null ? null : legendFullText(parts, midText),
+      fullMax: legendFullText(parts, maxText),
     }
   }
   return {
     min: '',
     mid: '',
-    max: ''
+    max: '',
+    caption: '',
+    fullMin: '',
+    fullMid: null,
+    fullMax: '',
   }
 })
 
@@ -115,9 +130,9 @@ const maxColor = computed(() => {
 
 const gradientAriaLabel = computed(() => {
   const title = props.selectedIndicator?.title ?? 'Indicator'
-  const min = legendTitle.value.min || 'minimum'
-  const max = legendTitle.value.max || 'maximum'
-  const mid = legendTitle.value.mid
+  const min = legendTitle.value.fullMin || 'minimum'
+  const max = legendTitle.value.fullMax || 'maximum'
+  const mid = legendTitle.value.fullMid
   return mid
     ? `${title} color scale from ${min} through ${mid} to ${max}`
     : `${title} color scale from ${min} to ${max}`
@@ -182,6 +197,13 @@ const gradientAriaLabel = computed(() => {
   font-size: 10px;
   color: #6b7280;
   font-weight: 500;
+}
+
+.legend-caption {
+  text-align: center;
+  font-size: 10px;
+  color: #6b7280;
+  margin-top: 1px;
 }
 
 .legend-container {
