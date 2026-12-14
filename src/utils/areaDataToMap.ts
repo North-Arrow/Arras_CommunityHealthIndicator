@@ -39,24 +39,40 @@ export class AreaDataToMap extends DataToMap {
     const source: any = map.getSource(data.source_name);
     const geojson = await source.getData();
   
-    geojson.features = geojson.features.map((feature: any) => {
-      let properties = data.google_sheets_data.data.find(
-        (row: any) => +row.geoid === +feature.properties.geoid
-      );
-      Object.keys(properties).forEach((key: string) => {
-        if(properties[key] === null || properties[key] === undefined) {
-          delete properties[key];
+    // Join sheet rows onto the shapes. A shape with no matching row (e.g. a sheet rolled up
+    // to counties while the config still says tracts) is kept with only its geoid, so it
+    // draws without data instead of crashing setup (which left the map blank and the year
+    // stuck on the previous indicator's). Shapes are shared across indicators, so none are
+    // dropped.
+    const rows = data.google_sheets_data.data
+    let unmatched = 0
+    geojson.features = geojson.features
+      .map((feature: any) => {
+        const properties = rows.find(
+          (row: any) => +row.geoid === +feature.properties.geoid
+        );
+        if (!properties) {
+          unmatched++
+          return {
+            type: "Feature",
+            geometry: feature.geometry,
+            properties: { geoid: feature.properties.geoid },
+          };
         }
-      });
-      if (properties) {
+        Object.keys(properties).forEach((key: string) => {
+          if (properties[key] === null || properties[key] === undefined) {
+            delete properties[key];
+          }
+        });
         return {
           type: "Feature",
           geometry: feature.geometry,
           properties: properties,
         };
-      }
-      return false;
-    });
+      });
+    if (unmatched > 0) {
+      console.warn(`${data.short_name}: ${unmatched} map shapes have no matching row in the sheet (check the indicator's geotype)`)
+    }
 
 
     if (source && typeof source.setData === "function") {
