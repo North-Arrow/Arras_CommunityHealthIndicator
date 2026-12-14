@@ -373,7 +373,7 @@ function buildSeries(overallData: ChartPoint[]): ChartSeries[] {
     })
   }
   const hoveredId = lastHoveredFeatureId
-  if (hoveredId && hoveredId !== pinnedId && hoveredId.toLowerCase() !== DEFAULT_GEO_SELECTION) {
+  if (hoveredId && hoveredId !== pinnedId && !isReferenceGeoid(hoveredId)) {
     list.push({
       key: 'hovered',
       name: hoveredGeoName.value || geoDisplayName(hoveredId),
@@ -387,10 +387,19 @@ function buildSeries(overallData: ChartPoint[]): ChartSeries[] {
   return list
 }
 
-/** Geography clicked on the map, or null when nothing is pinned (the default "overall"). */
+/**
+ * The summary rows ("overall" = Chester & Lancaster, "statewide") are always drawn as
+ * reference lines, so choosing them (on the map or in Browse geographies) adds no line.
+ */
+function isReferenceGeoid(id: string | null | undefined): boolean {
+  const v = String(id ?? '').trim().toLowerCase()
+  return v === DEFAULT_GEO_SELECTION || v === 'statewide'
+}
+
+/** Geography clicked on the map or chosen in Browse, or null when nothing is pinned. */
 function pinnedGeoid(): string | null {
   const id = String(indicatorStore.getCurrentGeoSelection() ?? '').trim()
-  return id && id.toLowerCase() !== DEFAULT_GEO_SELECTION ? id : null
+  return id && !isReferenceGeoid(id) ? id : null
 }
 
 /** Screen-reader table: one row per year, one column per line on the chart. */
