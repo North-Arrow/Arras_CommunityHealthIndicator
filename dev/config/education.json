@@ -405,6 +405,7 @@
         }
       },
       "legend": {
+        "secondary-caption": "Share of students ready",
         "title": null,
         "secondary-title-column": "pct",
         "secondary-title": "{{pct}}% of students"
