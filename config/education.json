@@ -354,7 +354,7 @@
       "title": "Disconnected Youth (16 to 18 year olds not in school nor employed)",
       "data_source": "census",
       "short_title": "Disconnected Youth",
-      "geotype": "tract",
+      "geotype": "county",
       "default": false,
       "google_sheets_url": "https://docs.google.com/spreadsheets/d/1JhvQuaalBAgqxAX81SGdJ44nYPHTpvC9XrLN7ZebBGk/export?format=csv&gid=1646901911&output=csv",
       "dev_google_sheets_url": "https://docs.google.com/spreadsheets/d/1JhvQuaalBAgqxAX81SGdJ44nYPHTpvC9XrLN7ZebBGk/export?format=csv&gid=1900715556&output=csv",
@@ -405,6 +405,7 @@
         }
       },
       "legend": {
+        "secondary-caption": "Share of students ready",
         "title": null,
         "secondary-title-column": "pct",
         "secondary-title": "{{pct}}% of students"

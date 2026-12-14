@@ -116,6 +116,7 @@
         }
       },
       "legend": {
+        "caption": "",
         "title-column": "count",
         "title": "${{count}} median household income"
       },
