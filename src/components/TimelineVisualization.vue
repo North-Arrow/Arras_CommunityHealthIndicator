@@ -62,6 +62,7 @@ import * as d3 from 'd3'
 import { ref, onMounted, onUnmounted, watch, nextTick, inject, computed, type ComputedRef } from 'vue'
 import useIndicatorLevelStore from '../stores/indicatorLevelStore';
 import IndicatorSelector from './IndicatorSelector.vue';
+import { DEFAULT_GEO_SELECTION } from '../constants';
 import { downloadGoogleSheetCsv } from '../utils/csvDownload';
 import { resolveGoogleSheetsUrl } from '../utils/resolveGoogleSheetsUrl';
 import { formatYearLabel } from '../utils/yearLabels';
@@ -90,7 +91,8 @@ defineEmits<{
 }>()
 
 const selectedColor = '#2563eb';
-const hoveredColor = '#f80';
+const hoveredColor = '#f59e0b';
+const pinnedColor = '#ea580c';
 const statewideColor = '#7d7d7d';
 const currentYearColor = '#dc2626';
 
@@ -118,7 +120,7 @@ const Y_MIN_SPAN_SHARE = 0.5
 
 type ChartPoint = { year: number; value: number | null }
 type ValidPoint = { year: number; value: number }
-type SeriesKey = 'selected' | 'statewide' | 'hovered'
+type SeriesKey = 'selected' | 'statewide' | 'pinned' | 'hovered'
 interface ChartSeries {
   key: SeriesKey
   name: string
@@ -127,6 +129,8 @@ interface ChartSeries {
   /** Darker shade for text so labels stay readable on white. */
   textColor: string
   strokeWidth: number
+  /** SVG dash pattern; set for the temporary hover line. */
+  dash?: string
   valid: ValidPoint[]
 }
 
@@ -134,6 +138,7 @@ interface ChartSeries {
 const SERIES_CLASSES: Record<SeriesKey, { line: string; point: string }> = {
   selected: { line: 'timeline-line', point: 'data-point' },
   statewide: { line: 'statewide-timeline-feature-line', point: 'statewide-data-feature-point' },
+  pinned: { line: 'pinned-timeline-line', point: 'pinned-data-point' },
   hovered: { line: 'timeline-feature-line', point: 'data-feature-point' },
 }
 
@@ -329,15 +334,22 @@ function toValid(data: ChartPoint[]): ValidPoint[] {
     .map((d) => ({ year: d.year, value: Number(Number(d.value).toFixed(2)) }))
 }
 
-/** The lines to draw, in drawing order: selected geography, statewide, then the hovered map feature. */
-function buildSeries(selectedData: ChartPoint[]): ChartSeries[] {
+/**
+ * The lines to draw, in drawing order:
+ * - Chester & Lancaster and Statewide are always there, as reference lines.
+ * - A geography clicked on the map is pinned: a solid dark-orange line that stays until
+ *   the selection is cleared (closing its popup).
+ * - A geography under the pointer adds a temporary dashed line, unless it is the pinned
+ *   one (no duplicate line).
+ */
+function buildSeries(overallData: ChartPoint[]): ChartSeries[] {
   const list: ChartSeries[] = [{
     key: 'selected',
-    name: geoDisplayName(indicatorStore.getCurrentGeoSelection()),
+    name: DEFAULT_SELECTED_NAME,
     color: selectedColor,
     textColor: '#1d4ed8',
     strokeWidth: 2,
-    valid: toValid(selectedData),
+    valid: toValid(overallData),
   }]
   if (showStatewide.value) {
     list.push({
@@ -349,17 +361,36 @@ function buildSeries(selectedData: ChartPoint[]): ChartSeries[] {
       valid: toValid(processData('statewide')),
     })
   }
-  if (lastHoveredFeatureId) {
+  const pinnedId = pinnedGeoid()
+  if (pinnedId) {
+    list.push({
+      key: 'pinned',
+      name: geoDisplayName(pinnedId),
+      color: pinnedColor,
+      textColor: '#9a3412',
+      strokeWidth: 2,
+      valid: toValid(processData(pinnedId)),
+    })
+  }
+  const hoveredId = lastHoveredFeatureId
+  if (hoveredId && hoveredId !== pinnedId && hoveredId.toLowerCase() !== DEFAULT_GEO_SELECTION) {
     list.push({
       key: 'hovered',
-      name: hoveredGeoName.value || geoDisplayName(lastHoveredFeatureId),
+      name: hoveredGeoName.value || geoDisplayName(hoveredId),
       color: hoveredColor,
-      textColor: '#c2410c',
-      strokeWidth: 1,
-      valid: toValid(processData(lastHoveredFeatureId)),
+      textColor: '#b45309',
+      strokeWidth: 1.5,
+      dash: '4,3',
+      valid: toValid(processData(hoveredId)),
     })
   }
   return list
+}
+
+/** Geography clicked on the map, or null when nothing is pinned (the default "overall"). */
+function pinnedGeoid(): string | null {
+  const id = String(indicatorStore.getCurrentGeoSelection() ?? '').trim()
+  return id && id.toLowerCase() !== DEFAULT_GEO_SELECTION ? id : null
 }
 
 /** Screen-reader table: one row per year, one column per line on the chart. */
@@ -421,7 +452,8 @@ const renderChart = () => {
 
   updateChartDimensions()
 
-  const data = processData(null)
+  const overall = processData(DEFAULT_GEO_SELECTION)
+  const data = overall.length ? overall : processData(null)
 
   if (data.length === 0) return
 
@@ -574,18 +606,6 @@ const renderChart = () => {
   const baseRadius = (d: ValidPoint) => (d.year === currentYear ? 5 : 4)
 
   series.forEach((s) => {
-    if (s.key === 'hovered') {
-      // Fade the other lines so the hovered feature stands out.
-      svgElement.append('rect')
-        .attr('class', 'data-feature-point-label-background')
-        .attr('x', margin.left)
-        .attr('y', 0)
-        .attr('width', Math.max(0, gridRight - margin.left))
-        .attr('height', xAxisY)
-        .style('fill', '#fff')
-        .style('opacity', 0.667)
-        .style('pointer-events', 'none')
-    }
     const cls = SERIES_CLASSES[s.key]
     svgElement.append('path')
       .datum(s.valid)
@@ -594,6 +614,7 @@ const renderChart = () => {
       .style('fill', 'none')
       .style('stroke', s.color)
       .style('stroke-width', s.strokeWidth)
+      .style('stroke-dasharray', s.dash ?? 'none')
 
     const circles = svgElement.selectAll<SVGCircleElement, ValidPoint>(`circle.${cls.point}`)
       .data(s.valid)
@@ -603,7 +624,9 @@ const renderChart = () => {
       .attr('cx', d => xScale(d.year))
       .attr('cy', d => yScale(d.value))
       .attr('r', baseRadius)
-      .style('fill', d => (d.year === currentYear ? currentYearColor : s.color))
+      // Points keep their line's color; the selected year is marked by the dashed red line
+      // and a slightly larger point.
+      .style('fill', s.color)
       .style('stroke', '#fff')
       .style('stroke-width', s.key === 'selected' ? 2 : 1)
 
