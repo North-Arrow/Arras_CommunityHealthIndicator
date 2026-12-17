@@ -41,7 +41,14 @@
                 {{ indicatorCount(cat) }} indicators
               </span>
               <span v-if="exampleIndicators(cat).length" class="area-card__examples">
-                {{ exampleIndicators(cat).join(' · ') }}
+                <span
+                  v-for="name in exampleIndicators(cat).slice(0, 3)"
+                  :key="name"
+                  class="area-card__example"
+                >{{ name }}</span>
+                <span v-if="exampleIndicators(cat).length > 3" class="area-card__more">
+                  + {{ exampleIndicators(cat).length - 3 }} more
+                </span>
               </span>
               <span class="area-card__cta" aria-hidden="true">
                 Explore <v-icon icon="mdi-arrow-right" size="16" />
@@ -182,8 +189,7 @@ function exampleIndicators(cat: any): string[] {
   const inds = categoryConfigs?.[cat.query_str]?.indicators || [];
   return inds
     .map((i: any) => i.short_title)
-    .filter(Boolean)
-    .slice(0, 3);
+    .filter(Boolean);
 }
 
 /* ---------- Headline stats ---------- */
@@ -358,7 +364,6 @@ async function navigateToMap(queryStr: string) {
 }
 
 .intro__text {
-  max-width: 72ch;
   font-size: 1.0625rem;
   line-height: 1.65;
   color: var(--ink-soft);
@@ -434,14 +439,39 @@ async function navigateToMap(queryStr: string) {
 }
 
 .area-card__examples {
+  display: flex;
+  flex-direction: column;
+  gap: 0.15rem;
   font-size: 0.875rem;
   line-height: 1.45;
   color: var(--ink-soft);
-  flex: 1;
+}
+
+.area-card__example {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.area-card__example::before {
+  content: '';
+  display: inline-block;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--area-color, #1d4389);
+  margin-right: 0.5rem;
+  vertical-align: middle;
+}
+
+.area-card__more {
+  font-weight: 600;
+  color: var(--ink-soft);
 }
 
 .area-card__cta {
-  margin-top: 0.5rem;
+  margin-top: auto;
+  padding-top: 0.75rem;
   font-size: 0.875rem;
   font-weight: 600;
   color: var(--brand);
@@ -545,7 +575,6 @@ async function navigateToMap(queryStr: string) {
 }
 
 .about-data__text {
-  max-width: 80ch;
   font-size: 0.9375rem;
   line-height: 1.6;
   color: var(--ink-soft);
