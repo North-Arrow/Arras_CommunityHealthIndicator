@@ -1,4 +1,14 @@
 {
+  "landing_title": "Arras Foundation's Community Health Indicator Dashboard",
+  "landing_subtitle": "Lancaster and Chester Counties, South Carolina",
+  "landing_hero_image": "landing-hero.jpg",
+  "landing_hero_alt": "The Forward Together mural in Lancaster: \"The Spirit of Lancaster\" painted on a brick wall",
+  "landing_stats": [
+    { "theme": "econ", "short_name": "household-income", "label": "Median household income" },
+    { "theme": "econ", "short_name": "people_in_pov", "label": "People living below the poverty line" },
+    { "theme": "health", "short_name": "no_health_insurance", "label": "Working-age adults (19 to 64) without health insurance" },
+    { "theme": "edu", "short_name": "disconnectedYouth", "label": "Youth (16 to 18) not in school and not working" }
+  ],
   "landing_text": "Welcome to the Community Health Indicator Dashboard, an interactive platform designed to track progress across five areas: Economic Vitality, Education, Health, Natural Environment, and Social & Cultural Wellbeing.<br><br>This tool empowers anyone - residents, partners, or policymakers - to uncover patterns in complex data to make informed decisions for our region’s success. Easily monitor changes over time and identify geographic trends through dynamic maps and longitudinal visualizations. Use the integrated comparative tools to benchmark county data, evaluate local indicators against state averages, and analyze the relationships between indicators within specific priority indicator areas. <br><br>We are excited to offer the Community Health Indicator Dashboard to reflect community conditions facing those who live and work in Lancaster and Chester Counties. Let’s use these insights to build a stronger, healthier community for all residents - together.",
   "categories": [
     {
