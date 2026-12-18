@@ -88,6 +88,11 @@
             :key="`${stat.theme}-${stat.short_name}`"
             class="stat-tile"
           >
+            <span
+              v-if="themeFor(stat.theme)"
+              class="stat-tile__theme"
+              :style="{ '--area-color': areaColor(themeFor(stat.theme)) }"
+            >{{ themeFor(stat.theme).title }}</span>
             <template v-if="statResults[i]">
               <span class="stat-tile__label">{{ stat.label }}</span>
               <span class="stat-tile__value">{{ statResults[i]!.local }}</span>
@@ -181,6 +186,10 @@ function areaColor(cat: any): string {
   return arrasBranding?.colors?.[key] || '#1d4389';
 }
 
+function themeFor(queryStr: string): any {
+  return categories.value.find((c: any) => c.query_str === queryStr);
+}
+
 function indicatorCount(cat: any): number {
   return categoryConfigs?.[cat.query_str]?.indicators?.length || 0;
 }
@@ -194,7 +203,7 @@ function exampleIndicators(cat: any): string[] {
 
 /* ---------- Headline stats ---------- */
 
-type StatConfig = { theme: string; short_name: string; label: string };
+type StatConfig = { theme: string; short_name: string; label: string; format?: string };
 type StatResult = { local: string; state?: string; period?: string };
 
 const statsConfig = computed<StatConfig[]>(() =>
@@ -229,11 +238,15 @@ async function loadStat(stat: StatConfig): Promise<StatResult | null> {
   const url = resolveGoogleSheetsUrl(indicator, sitePath);
   if (!url) return null;
   const prefix: string = indicator.timeline?.yearValuePrefix || 'pct_';
-  const shortFormat: string | undefined = indicator.timeline?.yearValueShortFormat;
+  const shortFormat: string | undefined = stat.format ?? indicator.timeline?.yearValueShortFormat;
 
   const parsed = formatAndNormalizeGoogleSheetData((await axios.get(url)).data as any, prefix);
-  const overall = parsed.data.find((r) => r.geoid === 'overall');
-  const statewide = parsed.data.find((r) => r.geoid === 'statewide');
+  const rowFor = (key: string) =>
+    parsed.data.find(
+      (r) => r.geoid?.toLowerCase() === key || (!r.geoid && r.name?.toLowerCase() === key),
+    );
+  const overall = rowFor('overall');
+  const statewide = rowFor('statewide');
   if (!overall) return null;
 
   // Latest year with a value for the combined counties
@@ -510,17 +523,33 @@ async function navigateToMap(queryStr: string) {
 }
 
 .stats__grid {
-  grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-template-columns: repeat(5, minmax(0, 1fr));
 }
 
 .stat-tile {
   display: flex;
   flex-direction: column;
   gap: 0.35rem;
-  padding: 1.25rem;
+  padding: 1.25rem 1rem;
   background: var(--paper);
   border-radius: 10px;
   height: 100%;
+}
+
+.stat-tile__theme {
+  align-self: flex-start;
+  font-size: 0.75rem;
+  font-weight: 700;
+  color: var(--ink);
+  padding: 0.15rem 0.4rem;
+  border-left: 3px solid var(--area-color, #1d4389);
+  background: #fff;
+  border-radius: 0 4px 4px 0;
+  margin-bottom: 0.25rem;
+  max-width: 100%;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .stat-tile__label {
