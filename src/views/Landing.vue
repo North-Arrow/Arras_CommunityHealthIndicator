@@ -1,18 +1,35 @@
 <template>
   <div class="landing">
     <!-- Hero: title over a single community photo -->
-    <section
-      class="hero"
-      :style="heroImageUrl ? { backgroundImage: `url('${heroImageUrl}')` } : undefined"
-      :role="heroImageUrl ? 'img' : undefined"
-      :aria-label="heroImageUrl ? heroAlt : undefined"
-    >
+    <section class="hero" :aria-label="heroSlides.length ? heroAlt : undefined">
+      <div class="hero__slides" aria-hidden="true">
+        <div
+          v-for="(slide, i) in heroSlides"
+          :key="slide.src"
+          class="hero__slide"
+          :class="{ 'hero__slide--active': i === heroIndex }"
+          :style="{
+            backgroundImage: heroLoaded.has(i) ? `url('${slideshowBase}${slide.src}')` : undefined,
+            backgroundPosition: slide.position || 'center',
+          }"
+        />
+      </div>
       <div class="hero__scrim">
         <div class="hero__inner">
           <h1 class="hero__title">{{ title }}</h1>
           <p v-if="subtitle" class="hero__subtitle">{{ subtitle }}</p>
         </div>
       </div>
+      <button
+        v-if="heroSlides.length > 1"
+        type="button"
+        class="hero__toggle"
+        :aria-label="heroPlaying ? 'Pause photo slideshow' : 'Play photo slideshow'"
+        :aria-pressed="!heroPlaying"
+        @click="toggleHero"
+      >
+        <v-icon :icon="heroPlaying ? 'mdi-pause' : 'mdi-play'" size="18" aria-hidden="true" />
+      </button>
     </section>
 
     <v-container class="landing__body">
@@ -90,9 +107,16 @@
           >
             <span
               v-if="themeFor(stat.theme)"
-              class="stat-tile__theme"
+              class="stat-tile__icon-wrap"
               :style="{ '--area-color': areaColor(themeFor(stat.theme)) }"
-            >{{ themeFor(stat.theme).title }}</span>
+              :title="themeFor(stat.theme).title"
+            >
+              <img
+                :src="themeFor(stat.theme).icon"
+                :alt="themeFor(stat.theme).title"
+                class="stat-tile__icon"
+              />
+            </span>
             <template v-if="statResults[i]">
               <span class="stat-tile__label">{{ stat.label }}</span>
               <span class="stat-tile__value">{{ statResults[i]!.local }}</span>
@@ -144,12 +168,13 @@
 </template>
 
 <script setup lang="ts">
-import { inject, computed, ref, onMounted } from 'vue';
+import { inject, computed, ref, reactive, onMounted, onBeforeUnmount } from 'vue';
 import axios from 'axios';
 import { useThemeLevelStore } from '../stores/themeLevelStore';
 import { useRouter } from 'vue-router';
 import { resolveGoogleSheetsUrl } from '../utils/resolveGoogleSheetsUrl';
 import { formatAndNormalizeGoogleSheetData } from '../utils/data-transformations';
+import { useAccessibilityStore } from '../stores/accessibilityStore';
 
 const mainConfig = inject('mainConfig') as any;
 const categoryConfigs = inject('categoryConfigs') as Record<string, any>;
@@ -176,10 +201,65 @@ const slideshowBase = import.meta.env.BASE_URL.endsWith('/')
   ? import.meta.env.BASE_URL
   : `${import.meta.env.BASE_URL}/`;
 
-const heroImageUrl = computed(() =>
-  mainConfig?.landing_hero_image ? `${slideshowBase}${mainConfig.landing_hero_image}` : '',
+/* ---------- Hero slideshow ---------- */
+
+type HeroSlide = { src: string; position?: string };
+const heroSlides = computed<HeroSlide[]>(() => {
+  const list = mainConfig?.landing_hero_images;
+  if (Array.isArray(list) && list.length) {
+    return list.filter((s: any) => s && s.src);
+  }
+  return mainConfig?.landing_hero_image ? [{ src: mainConfig.landing_hero_image }] : [];
+});
+const heroAlt = computed(() => mainConfig?.landing_hero_alt || 'Community photos');
+const heroIntervalMs = computed(
+  () => Math.max(3, Number(mainConfig?.landing_hero_interval_seconds) || 6) * 1000,
 );
-const heroAlt = computed(() => mainConfig?.landing_hero_alt || 'Community photo');
+
+const accessibilityStore = useAccessibilityStore();
+const prefersReducedMotion =
+  typeof window !== 'undefined' &&
+  window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+const heroIndex = ref(0);
+// Only the current and next photo are downloaded; the rest load as they come up.
+const heroLoaded = reactive(new Set<number>([0, 1]));
+const heroPlaying = ref(!prefersReducedMotion && !accessibilityStore.enhancedVisual);
+let heroTimer: ReturnType<typeof setInterval> | undefined;
+
+function nextHeroSlide() {
+  const n = heroSlides.value.length;
+  if (n < 2) return;
+  heroIndex.value = (heroIndex.value + 1) % n;
+  heroLoaded.add((heroIndex.value + 1) % n);
+}
+
+function startHero() {
+  stopHero();
+  if (heroSlides.value.length > 1) {
+    heroTimer = setInterval(nextHeroSlide, heroIntervalMs.value);
+  }
+}
+
+function stopHero() {
+  if (heroTimer) clearInterval(heroTimer);
+  heroTimer = undefined;
+}
+
+function toggleHero() {
+  heroPlaying.value = !heroPlaying.value;
+  if (heroPlaying.value) {
+    nextHeroSlide();
+    startHero();
+  } else {
+    stopHero();
+  }
+}
+
+onMounted(() => {
+  if (heroPlaying.value) startHero();
+});
+onBeforeUnmount(stopHero);
 
 function areaColor(cat: any): string {
   const key = cat?.style?.colors?.icon;
@@ -320,14 +400,56 @@ async function navigateToMap(queryStr: string) {
 
 /* ---------- Hero ---------- */
 .hero {
+  position: relative;
   background-color: var(--brand);
-  background-size: cover;
-  background-position: center 55%;
   min-height: 340px;
   display: flex;
+  overflow: hidden;
+}
+
+.hero__slides {
+  position: absolute;
+  inset: 0;
+}
+
+.hero__slide {
+  position: absolute;
+  inset: 0;
+  background-size: cover;
+  opacity: 0;
+  transition: opacity 1.2s ease-in-out;
+}
+
+.hero__slide--active {
+  opacity: 1;
+}
+
+.hero__toggle {
+  position: absolute;
+  right: 1rem;
+  bottom: 1rem;
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  color: #fff;
+  background: rgba(10, 24, 48, 0.55);
+  border: 1px solid rgba(255, 255, 255, 0.6);
+  cursor: pointer;
+}
+
+.hero__toggle:hover {
+  background: rgba(10, 24, 48, 0.8);
+}
+
+.hero__toggle:focus-visible {
+  outline: 3px solid #fff;
+  outline-offset: 2px;
 }
 
 .hero__scrim {
+  position: relative;
   flex: 1;
   display: flex;
   align-items: flex-end;
@@ -536,20 +658,21 @@ async function navigateToMap(queryStr: string) {
   height: 100%;
 }
 
-.stat-tile__theme {
-  align-self: flex-start;
-  font-size: 0.75rem;
-  font-weight: 700;
-  color: var(--ink);
-  padding: 0.15rem 0.4rem;
-  border-left: 3px solid var(--area-color, #1d4389);
+.stat-tile__icon-wrap {
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
   background: #fff;
-  border-radius: 0 4px 4px 0;
+  box-shadow: inset 0 0 0 2px color-mix(in srgb, var(--area-color, #1d4389) 45%, white);
   margin-bottom: 0.25rem;
-  max-width: 100%;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+}
+
+.stat-tile__icon {
+  width: 22px;
+  height: 22px;
+  object-fit: contain;
 }
 
 .stat-tile__label {
@@ -652,6 +775,9 @@ async function navigateToMap(queryStr: string) {
 }
 
 @media (prefers-reduced-motion: reduce) {
+  .hero__slide {
+    transition: none;
+  }
   .area-card {
     transition: none;
   }

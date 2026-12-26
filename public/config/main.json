@@ -1,8 +1,22 @@
 {
   "landing_title": "Arras Foundation's Community Health Indicator Dashboard",
   "landing_subtitle": "Lancaster and Chester Counties, South Carolina",
-  "landing_hero_image": "landing-hero.jpg",
-  "landing_hero_alt": "The Forward Together mural in Lancaster: \"The Spirit of Lancaster\" painted on a brick wall",
+  "landing_hero_alt": "Photos of places and people in Lancaster and Chester Counties",
+  "landing_hero_interval_seconds": 6,
+  "landing_hero_images": [
+    { "src": "landing-hero/01-forward-together-mural.jpg", "position": "center 55%" },
+    { "src": "landing-hero/02-lindsay-pettus-greenway.jpg", "position": "center 60%" },
+    { "src": "landing-hero/03-nami-ribbon-cutting.jpg", "position": "center 45%" },
+    { "src": "landing-hero/04-cultural-arts-center.jpg", "position": "center 45%" },
+    { "src": "landing-hero/05-river.jpg", "position": "center 55%" },
+    { "src": "landing-hero/06-college-advising-corps.jpg", "position": "center 25%" },
+    { "src": "landing-hero/07-mural-court.jpg", "position": "center 60%" },
+    { "src": "landing-hero/08-community-event.jpg", "position": "center 30%" },
+    { "src": "landing-hero/09-brick-building.jpg", "position": "center 70%" },
+    { "src": "landing-hero/10-pool.jpg", "position": "center 40%" },
+    { "src": "landing-hero/11-building-at-dusk.jpg", "position": "center 60%" },
+    { "src": "landing-hero/12-lake-at-dusk.jpg", "position": "center 50%" }
+  ],
   "landing_stats": [
     { "theme": "econ", "short_name": "long_commute", "label": "Workers with a commute of 45 minutes or more" },
     { "theme": "edu", "short_name": "disconnectedYouth", "label": "Youth (16 to 18) not in school and not working" },
