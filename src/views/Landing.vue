@@ -174,7 +174,6 @@ import { useThemeLevelStore } from '../stores/themeLevelStore';
 import { useRouter } from 'vue-router';
 import { resolveGoogleSheetsUrl } from '../utils/resolveGoogleSheetsUrl';
 import { formatAndNormalizeGoogleSheetData } from '../utils/data-transformations';
-import { useAccessibilityStore } from '../stores/accessibilityStore';
 
 const mainConfig = inject('mainConfig') as any;
 const categoryConfigs = inject('categoryConfigs') as Record<string, any>;
@@ -216,15 +215,11 @@ const heroIntervalMs = computed(
   () => Math.max(3, Number(mainConfig?.landing_hero_interval_seconds) || 6) * 1000,
 );
 
-const accessibilityStore = useAccessibilityStore();
-const prefersReducedMotion =
-  typeof window !== 'undefined' &&
-  window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-
 const heroIndex = ref(0);
 // Only the current and next photo are downloaded; the rest load as they come up.
 const heroLoaded = reactive(new Set<number>([0, 1]));
-const heroPlaying = ref(!prefersReducedMotion && !accessibilityStore.enhancedVisual);
+// Plays automatically for everyone; the corner button pauses it.
+const heroPlaying = ref(true);
 let heroTimer: ReturnType<typeof setInterval> | undefined;
 
 function nextHeroSlide() {
